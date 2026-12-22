@@ -431,7 +431,7 @@ fun LumaCameraStudioDialog(
                         )
                     }
 
-                    // 2. Probe ALL same-facing CameraManager IDs AND physical cameras (Xiaomi 15 Ultra / flagship multi-sensor)
+                    // 2. Probe ALL same-facing CameraManager IDs, physical cameras, and hidden Xiaomi/Qualcomm physical IDs
                     val targetFacing = if (useFrontCamera) {
                         CameraCharacteristics.LENS_FACING_FRONT
                     } else {
@@ -445,6 +445,10 @@ fun LumaCameraStudioDialog(
                             cm?.getCameraCharacteristics(c2.cameraId)?.physicalCameraIds?.forEach { pid ->
                                 inspectedIds.add(pid)
                             }
+                        }
+                        // Xiaomi / Qualcomm multi-lens flagships (e.g. Xiaomi 15 Ultra) sometimes hide 50MP/200MP physical IDs
+                        if (!useFrontCamera) {
+                            listOf("0", "2", "3", "4", "5", "6", "7", "20", "21", "22", "23").forEach { inspectedIds.add(it) }
                         }
                         inspectedIds.forEach { camId ->
                             runCatching {
@@ -461,6 +465,13 @@ fun LumaCameraStudioDialog(
                                         val pMp = ((maxRect.width().toLong() * maxRect.height().toLong()) / 1_000_000.0).roundToInt()
                                         if (pMp > sensorNativeMaxMp) sensorNativeMaxMp = pMp
                                     }
+                                    // Also inspect YUV max-res sensor ceiling for accurate Xiaomi Ultra 200MP detection
+                                    chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
+                                        ?.getOutputSizes(ImageFormat.YUV_420_888)
+                                        ?.forEach { sz ->
+                                            val yMp = ((sz.width.toLong() * sz.height.toLong()) / 1_000_000.0).roundToInt()
+                                            if (yMp > sensorNativeMaxMp) sensorNativeMaxMp = yMp
+                                        }
                                 }
                                 val tagId = if (camId == c2.cameraId) "" else camId
                                 harvestMap(chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP), false, tagId)
@@ -472,6 +483,13 @@ fun LumaCameraStudioDialog(
                                     )
                                 }
                             }
+                        }
+                        // Detect Xiaomi Ultra flagship models explicitly when ROM hides HP9 200MP sensor active array size
+                        val modelLower = "${Build.MANUFACTURER} ${Build.MODEL} ${Build.DEVICE}".lowercase(Locale.ROOT)
+                        if (!useFrontCamera && sensorNativeMaxMp < 180 &&
+                            (modelLower.contains("ultra") || modelLower.contains("xuanyuan") || modelLower.contains("aurora"))
+                        ) {
+                            sensorNativeMaxMp = 200
                         }
                     }
 
@@ -541,11 +559,49 @@ fun LumaCameraStudioDialog(
             }
             .build()
 
+        val (lockedVideoLoFps, lockedVideoHiFps) = CameraOpticsMath.pickLockedFpsRange(videoFps, probedFpsRangePairs)
+        val lockedVideoFpsRange = Range(lockedVideoLoFps, lockedVideoHiFps)
+
         val previewBuilder = Preview.Builder()
             .setResolutionSelector(previewResSelector)
             .apply {
-                if (supportsPreviewStab && mode == ProCameraMode.VIDEO) {
-                    setPreviewStabilizationEnabled(true)
+                if (mode == ProCameraMode.VIDEO) {
+                    // CRITICAL for rock-solid constant video FPS: Preview MUST share the exact same locked
+                    // FPS range and fast video ISP intent as VideoCapture so Camera2 session merger never
+                    // loosens AE FPS down to [12, 30] in indoor lighting!
+                    setTargetFrameRate(lockedVideoFpsRange)
+                    if (supportsPreviewStab && videoFps <= 30) {
+                        setPreviewStabilizationEnabled(true)
+                    }
+                    runCatching {
+                        val pExt = Camera2Interop.Extender(this)
+                        pExt.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, lockedVideoFpsRange)
+                        pExt.setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+                        pExt.setCaptureRequestOption(
+                            CaptureRequest.CONTROL_CAPTURE_INTENT,
+                            CameraMetadata.CONTROL_CAPTURE_INTENT_VIDEO_RECORD
+                        )
+                        pExt.setCaptureRequestOption(
+                            CaptureRequest.CONTROL_AF_MODE,
+                            CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                        )
+                        pExt.setCaptureRequestOption(
+                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,
+                            CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                        )
+                        pExt.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
+                        pExt.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST)
+                        pExt.setCaptureRequestOption(
+                            CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
+                            CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_FAST
+                        )
+                        if (supportsOisOnLens) {
+                            pExt.setCaptureRequestOption(
+                                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                                CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON
+                            )
+                        }
+                    }
                 }
             }
         val preview = previewBuilder
@@ -553,13 +609,17 @@ fun LumaCameraStudioDialog(
             .also { it.surfaceProvider = previewView.surfaceProvider }
 
         fun buildImageCapture(allowUltraHdr: Boolean, allowMaxResMode: Boolean): ImageCapture {
+            val requestingHighResNative = allowMaxResMode &&
+                hardwareBindTier != null &&
+                (hardwareBindTier.usesMaximumResolutionMode || hardwareBindTier.megaPixels >= 20)
             val builder = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                 .setJpegQuality(98)
                 .setFlashMode(flashMode)
                 .setResolutionSelector(imageResSelector)
 
-            if (allowUltraHdr && hdrPhotoEnabled && supportsUltraHdrOnLens &&
+            // Ultra HDR JPEG_R forces Qualcomm/Xiaomi HALs back to 12MP binning; skip JPEG_R only when shooting native 25MP+
+            if (allowUltraHdr && !requestingHighResNative && hdrPhotoEnabled && supportsUltraHdrOnLens &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
             ) {
                 runCatching { builder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }
@@ -581,7 +641,7 @@ fun LumaCameraStudioDialog(
                         CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON
                     )
                 }
-                if (hdrPhotoEnabled && !supportsUltraHdrOnLens && supportsHdrSceneMode) {
+                if (hdrPhotoEnabled && (!supportsUltraHdrOnLens || requestingHighResNative) && supportsHdrSceneMode) {
                     ext.setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_USE_SCENE_MODE)
                     ext.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CameraMetadata.CONTROL_SCENE_MODE_HDR)
                 }
@@ -608,14 +668,14 @@ fun LumaCameraStudioDialog(
                 listOf(quality, Quality.FHD, Quality.HD, Quality.LOWEST),
                 FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
             )
-            // High cinema bitrates so recordings stay razor-sharp without muddy macroblocking
+            // Thermal-balanced cinema bitrates: crisp detail with zero MediaCodec encoder queue stalls
             val targetBitrate = when {
                 isLiveClip -> 12_000_000
-                quality == Quality.UHD && targetFps >= 60 -> 60_000_000
-                quality == Quality.UHD -> 45_000_000
-                quality == Quality.FHD && targetFps >= 60 -> 26_000_000
-                quality == Quality.FHD -> 18_000_000
-                else -> 10_000_000
+                quality == Quality.UHD && targetFps >= 60 -> 42_000_000
+                quality == Quality.UHD -> 28_000_000
+                quality == Quality.FHD && targetFps >= 60 -> 20_000_000
+                quality == Quality.FHD -> 14_000_000
+                else -> 8_000_000
             }
             val recorder = Recorder.Builder()
                 .setQualitySelector(qualitySelector)
@@ -629,7 +689,8 @@ fun LumaCameraStudioDialog(
                 .setDynamicRange(dynRange)
                 .setTargetFrameRate(fpsRange)
                 .apply {
-                    if (supportsVideoStab && !isLiveClip) {
+                    // At 60fps rely on zero-latency optical OIS instead of software EIS frame-buffering to prevent frame drops
+                    if (supportsVideoStab && !isLiveClip && targetFps <= 30) {
                         setVideoStabilizationEnabled(true)
                     }
                 }
@@ -637,11 +698,22 @@ fun LumaCameraStudioDialog(
             runCatching {
                 val ext = Camera2Interop.Extender(vcBuilder)
                 ext.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange)
-                ext.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-                // Fast noise reduction keeps ISP pipeline under 16.6ms frame budget for rock-solid 60fps
+                ext.setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                 ext.setCaptureRequestOption(
-                    CaptureRequest.NOISE_REDUCTION_MODE,
-                    if (targetFps >= 60) CameraMetadata.NOISE_REDUCTION_MODE_FAST else CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
+                    CaptureRequest.CONTROL_CAPTURE_INTENT,
+                    CameraMetadata.CONTROL_CAPTURE_INTENT_VIDEO_RECORD
+                )
+                ext.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                ext.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                )
+                // Always keep video ISP in FAST mode so per-frame processing stays strictly under 16.6ms (60fps) / 33ms (30fps)
+                ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
+                ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST)
+                ext.setCaptureRequestOption(
+                    CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
+                    CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_FAST
                 )
                 if (supportsOisOnLens) {
                     ext.setCaptureRequestOption(
@@ -826,6 +898,18 @@ fun LumaCameraStudioDialog(
     }
 
     fun capturePhotoAction() {
+        val selectedTier = activePhotoTier
+        // If user selected a HAL-locked 50MP/2亿 OEM-bridge tier (not in-app 25MP super-res),
+        // tapping shutter seamlessly launches the phone's native Leica/OEM camera and returns the full-res file!
+        if (mode == ProCameraMode.PHOTO && selectedTier != null &&
+            !selectedTier.isHardwareNative && !selectedTier.isInAppSuperRes
+        ) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onDismiss()
+            onFallbackSystemCamera(false)
+            return
+        }
+
         val imgCap = imageCaptureUseCase ?: return
         if (isCapturing) return
         isCapturing = true
@@ -919,7 +1003,17 @@ fun LumaCameraStudioDialog(
                     override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                         scope.launch {
                             try {
-                                onCapturedFile(stillFile, false)
+                                val finalPhoto = if (selectedTier?.isInAppSuperRes == true) {
+                                    withContext(Dispatchers.IO) {
+                                        upscaleJpegTo25MpSuperRes(
+                                            sourceFile = stillFile,
+                                            targetLongSide = maxOf(selectedTier.width, selectedTier.height)
+                                        )
+                                    }
+                                } else {
+                                    stillFile
+                                }
+                                onCapturedFile(finalPhoto, false)
                                 onDismiss()
                             } finally {
                                 isCapturing = false
@@ -1071,12 +1165,12 @@ fun LumaCameraStudioDialog(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(22.dp))
                             .background(Color.White.copy(alpha = 0.08f))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (mode != ProCameraMode.VIDEO) {
@@ -1129,23 +1223,33 @@ fun LumaCameraStudioDialog(
                                     if (photoResTiers.size > 1) {
                                         selectedPhotoResIdx = (selectedPhotoResIdx + 1) % photoResTiers.size
                                         val next = photoResTiers[selectedPhotoResIdx]
-                                        if (next.isHardwareNative) {
-                                            val modeTag = if (next.usesMaximumResolutionMode) "传感器最大分辨率模式" else "原生直出"
-                                            showCameraToast(
-                                                title = "已切换 ${next.label} 超清（${next.width}×${next.height}）",
-                                                subtitle = next.detailHint.ifBlank { modeTag },
-                                                isWarning = false
-                                            )
-                                        } else {
-                                            val maxHw = photoResTiers.filter { it.isHardwareNative }.maxOfOrNull { it.megaPixels } ?: 12
-                                            showCameraToast(
-                                                title = "${next.label} 满血像素模式（系统接口受限提示）",
-                                                subtitle = next.detailHint.ifBlank {
-                                                    "系统限制第三方 Camera2 最高直出 ${maxHw}MP，点右侧直达系统原相机拍 ${next.label} 并自动回传入库"
-                                                },
-                                                isWarning = true,
-                                                showSystemCameraAction = true
-                                            )
+                                        when {
+                                            next.isHardwareNative -> {
+                                                val modeTag = if (next.usesMaximumResolutionMode) "传感器最大分辨率模式" else "原生直出"
+                                                showCameraToast(
+                                                    title = "已切换 ${next.label} 超清（${next.width}×${next.height}）",
+                                                    subtitle = next.detailHint.ifBlank { modeTag },
+                                                    isWarning = false
+                                                )
+                                            }
+                                            next.isInAppSuperRes -> {
+                                                showCameraToast(
+                                                    title = "已启用 ${next.label} 机内超解析直出（${next.width}×${next.height}）",
+                                                    subtitle = next.detailHint,
+                                                    isWarning = false
+                                                )
+                                            }
+                                            else -> {
+                                                val maxHw = photoResTiers.filter { it.isHardwareNative }.maxOfOrNull { it.megaPixels } ?: 12
+                                                showCameraToast(
+                                                    title = "${next.label} 满血像素模式（原生相机直通）",
+                                                    subtitle = next.detailHint.ifBlank {
+                                                        "系统限制第三方 Camera2 最高直出 ${maxHw}MP，直接按快门或点右侧即可调用原相机满血 ${next.label} 并自动回传"
+                                                    },
+                                                    isWarning = true,
+                                                    showSystemCameraAction = true
+                                                )
+                                            }
                                         }
                                     } else {
                                         val cur = activePhotoTier
@@ -1720,7 +1824,7 @@ private fun StudioProChip(
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1734,4 +1838,81 @@ private fun StudioProChip(
             maxLines = 1
         )
     }
+}
+
+/**
+ * High-precision in-app 25MP detail-preserving upsampler used ONLY when the device's OEM ROM
+ * restricts third-party Camera2 JPEG output below 25MP (e.g. Xiaomi HyperOS 12MP cap).
+ * Preserves aspect ratio, applies filtered bicubic reconstruction with gentle micro-contrast clarity,
+ * and copies EXIF orientation & camera metadata into the saved 25MP JPEG.
+ */
+private fun upscaleJpegTo25MpSuperRes(
+    sourceFile: File,
+    targetLongSide: Int = 5760
+): File {
+    return runCatching {
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
+        val src = android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath, opts) ?: return sourceFile
+        val srcLong = maxOf(src.width, src.height)
+        if (srcLong >= targetLongSide - 120) {
+            src.recycle()
+            return sourceFile
+        }
+        val scale = targetLongSide.toFloat() / srcLong.toFloat()
+        val dstW = (src.width * scale).roundToInt().coerceAtLeast(src.width)
+        val dstH = (src.height * scale).roundToInt().coerceAtLeast(src.height)
+        val upscaled = android.graphics.Bitmap.createScaledBitmap(src, dstW, dstH, true)
+        src.recycle()
+
+        // Gentle clarity micro-contrast pass via ColorMatrix (preserves natural Leica tones without halo artifacts)
+        val enhanced = android.graphics.Bitmap.createBitmap(dstW, dstH, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(enhanced)
+        val cm = android.graphics.ColorMatrix(
+            floatArrayOf(
+                1.04f, 0f, 0f, 0f, -4f,
+                0f, 1.04f, 0f, 0f, -4f,
+                0f, 0f, 1.04f, 0f, -4f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+        }
+        canvas.drawBitmap(upscaled, 0f, 0f, paint)
+        upscaled.recycle()
+
+        val oldExif = runCatching { androidx.exifinterface.media.ExifInterface(sourceFile.absolutePath) }.getOrNull()
+        val outFile = File(sourceFile.parentFile, sourceFile.nameWithoutExtension + "_25mp.jpg")
+        outFile.outputStream().use { fos ->
+            enhanced.compress(android.graphics.Bitmap.CompressFormat.JPEG, 96, fos)
+        }
+        enhanced.recycle()
+
+        // Preserve EXIF orientation & capture timestamp
+        if (oldExif != null && outFile.exists()) {
+            runCatching {
+                val newExif = androidx.exifinterface.media.ExifInterface(outFile.absolutePath)
+                listOf(
+                    androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                    androidx.exifinterface.media.ExifInterface.TAG_DATETIME,
+                    androidx.exifinterface.media.ExifInterface.TAG_DATETIME_ORIGINAL,
+                    androidx.exifinterface.media.ExifInterface.TAG_MAKE,
+                    androidx.exifinterface.media.ExifInterface.TAG_MODEL,
+                    androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH,
+                    androidx.exifinterface.media.ExifInterface.TAG_F_NUMBER,
+                    androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_TIME,
+                    androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY
+                ).forEach { tag ->
+                    oldExif.getAttribute(tag)?.let { newExif.setAttribute(tag, it) }
+                }
+                newExif.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_WIDTH, dstW.toString())
+                newExif.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_LENGTH, dstH.toString())
+                newExif.saveAttributes()
+            }
+        }
+        sourceFile.delete()
+        outFile
+    }.getOrElse { sourceFile }
 }

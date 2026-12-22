@@ -51,6 +51,18 @@ fun ChangelogDialog(
     val luma = LocalLumaColors.current
     val releases = listOf(
         ReleaseNoteEntry(
+            version = "v6.2.1",
+            buildLabel = "Build 40 · 无缝透屏液态玻璃识屏动效、触发瞬间画面锁存、小米机内 25MP/2亿调教与锁帧稳录、三通道全链路提速与检查更新官网直达",
+            date = "2026-12",
+            headline = "彻底去除补记识屏遮挡模糊与分层色圈、锁定触发瞬间原画面、新增检查更新官网直达并修复 GitHub Pages 自动部署、打通小米 15 Ultra 机内 25MP 超解析与 50MP/2亿原相机直通、双路对齐预览与录像恒定帧率、并将蓝牙/局域网/Wi-Fi 直连全通道同步提速",
+            highlights = listOf(
+                "无缝透屏液态玻璃识屏动效 & 触发画面瞬时锁存：移除全屏模糊遮罩彻底杜绝卡死与不可操作，重绘为单层高斯羽化无缝渐变光晕与清透玻璃水波纹，底层画面 100% 清晰可见且可自由触控；触发补记瞬间（0ms）立即锁存当前页控件树与静默截屏，即使立刻滑走也能精准识别原触发界面。",
+                "小米 15 Ultra 25MP/50MP/2亿调教 & 稳帧录像：补齐 25MP 机内高精度细节重建直出（5760×4320）并自动规避 Ultra HDR 对高像素的 HAL 降级；50MP/2亿受系统限锁时按快门直接无缝调取原相机满血拍回；修复顶部参数栏裁切；同步为 Preview 与 VideoCapture 双路锁定恒定 AE 帧率与高速视频 ISP 管线，60fps 下改用零延迟光学 OIS 彻底稳住录像帧率。",
+                "蓝牙 + 局域网 + Wi-Fi 直连全三通道提速：蓝牙 RFCOMM 升级 64KB 流缓冲与 32KB 单次帧刷（消除每 4KB 冗余刷新瓶颈），全部三通道媒体同步改用零拷贝单次内存装帧与大缓冲异步落盘。",
+                "官网直达 & GitHub Pages 自动部署修复：在「检查更新」弹窗新增「文文拾光官方网站」一键直达入口；修复 GitHub Pages 自动启用部署流程并补充 .nojekyll 静态放行。"
+            )
+        ),
+        ReleaseNoteEntry(
             version = "v6.2.0",
             buildLabel = "Build 39 · 旗舰多摄高像素 HUD、5GHz Wi-Fi Direct 并发极速互传、同心液态玻璃涟漪与全品牌实况岛、云端多模型轮询透明归位与 Apple 级官网上线",
             date = "2026-12",

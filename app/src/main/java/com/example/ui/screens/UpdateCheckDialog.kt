@@ -462,6 +462,50 @@ fun UpdateCheckDialog(
                 )
             }
 
+            Spacer(Modifier.height(10.dp))
+
+            // 1-tap Official Website jump card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(luma.champagne.copy(alpha = 0.10f))
+                    .border(0.75.dp, luma.champagne.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
+                    .clickable {
+                        runCatching {
+                            val websiteUrl = buildOfficialWebsiteUrl(repoSlug)
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("open_official_website_button"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "文文拾光官方网站",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = luma.textPrimary
+                    )
+                    Text(
+                        text = buildOfficialWebsiteUrl(repoSlug).removePrefix("https://"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = luma.textSecondary
+                    )
+                }
+                Text(
+                    text = "立即访问 →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = luma.champagne,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -486,5 +530,14 @@ fun UpdateCheckDialog(
             }
             }
         }
+    }
+}
+
+internal fun buildOfficialWebsiteUrl(repoSlug: String): String {
+    val parts = repoSlug.trim().split('/').filter { it.isNotBlank() }
+    return if (parts.size == 2) {
+        "https://${parts[0].lowercase(Locale.ROOT)}.github.io/${parts[1]}/"
+    } else {
+        "https://yuelangmanle.github.io/ww.folio/"
     }
 }

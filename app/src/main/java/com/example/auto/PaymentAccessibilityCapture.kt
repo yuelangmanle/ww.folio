@@ -1205,39 +1205,64 @@ class PaymentAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Three-stage user-triggered fallback capture:
-     * Stage 1 (~5ms): Walk active window accessibility tree with screen 2D bounds -> 2D spatial layout parser.
-     * Stage 2 (~150ms, Android 11+): In-memory silent `takeScreenshot()` -> enhanced 2D OCR.
-     * Stage 3 (Optional when user enabled Cloud Vision Enhancement): High-res Cloud Vision / Hybrid LLM escalation!
+     * Three-stage user-triggered fallback capture (v6.2.1 Snapshot-Lock Architecture):
+     * - T = 0ms (BEFORE animation): Immediately freezes the triggered screen's foreground package,
+     *   2D accessibility node tree, AND Android 11+ in-memory silent screenshot bitmap so even if
+     *   the user immediately swipes away to another app, recognition ALWAYS analyzes the exact
+     *   triggered screen rather than the new screen!
+     * - Stage 1 (~5ms): Spatial accessibility node parser.
+     * - Stage 2 (~120ms): Local PP-OCR on the frozen T=0 screenshot.
+     * - Stage 3 (Optional): Cloud Vision / Hybrid LLM escalation on the same frozen T=0 screenshot.
+     * - Guaranteed `finally` cleanup ensures the glass ripple overlay NEVER freezes or lingers.
      */
     fun triggerManualFallbackCapture(delayMs: Long = 0L) {
-        serviceScope.launch {
+        pendingCaptureJob?.cancel()
+        pendingCaptureJob = serviceScope.launch {
             if (delayMs > 0L) delay(delayMs)
             clearActiveCaptureSession()
             var retainedBitmap: android.graphics.Bitmap? = null
             var capturedOcrText = ""
             var usedCloud = false
+            var presentedResultOverlay = false
             try {
+                // T = 0ms SNAPSHOT LOCK: Capture exact triggered screen BEFORE showing scan wave!
+                val fgPkg = resolveLiveForegroundPackage()
+                val spatialNodes = collectSpatialNodesSafely()
+                val frozenScreenshot: android.graphics.Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    edgeOverlayManager?.setTemporarilyHidden(true)
+                    edgeOverlayManager?.dismissIsland()
+                    delay(28L)
+                    val snap = captureScreenBitmapApi30()
+                    updateEdgeVisibilityForPackage(fgPkg)
+                    snap
+                } else {
+                    null
+                }
+                if (frozenScreenshot != null) {
+                    retainedBitmap = frozenScreenshot
+                }
+
+                // Now launch the crystal-clear, 100% touch-passthrough Liquid-Glass ripple while background parsing runs
                 edgeOverlayManager?.showScanningIsland("文文拾光正在识屏解析…")
-                NotificationHelper.showParsingProgressIsland(applicationContext, "文文拾光正在识别当前页", "快速解析控件树与金额…")
+                NotificationHelper.showParsingProgressIsland(applicationContext, "文文拾光正在识别触发页面", "已锁定画面，可自由滑动操作…")
+
                 val store = LocalSecureStore(applicationContext)
                 val prefs = store.getPreferencesOnce()
-                val fgPkg = resolveLiveForegroundPackage()
-
-                // Stage 1: Spatial accessibility node tree (5ms, zero screenshot!)
-                val spatialNodes = collectSpatialNodesSafely()
                 val existingAccounts = runCatching {
                     AppDatabase.getInstance(applicationContext).financeDao().getAccountsOnce()
                 }.getOrDefault(emptyList())
 
-                // Fast check: Is the user actively capturing an Account / Wallet / Bank Balance overview screen?
+                // Fast check: Is the triggered page an Account / Wallet / Bank Balance overview screen?
                 val stage1Balances = com.example.ai.AccountBalanceScreenParser.parseAccountBalanceScreen(
                     lines = spatialNodes.map { it.text },
                     packageName = fgPkg,
                     existingAccounts = existingAccounts
                 )
                 if (stage1Balances.isNotEmpty() && stage1Balances.first().confidence >= 0.80f) {
+                    retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
+                    retainedBitmap = null
                     NotificationHelper.dismissParsingProgressIsland(applicationContext)
+                    presentedResultOverlay = true
                     presentAccountBalanceSyncIsland(
                         detectedList = stage1Balances,
                         accounts = existingAccounts,
@@ -1261,118 +1286,110 @@ class PaymentAccessibilityService : AccessibilityService() {
                 val stage1MerchantNoisy = bestRecord == null ||
                     PaymentScreenNodeParser.isGenericOrNoisyMerchant(bestRecord.merchant, srcName)
                 val isComplexCommerce = CheckoutContextCache.isEcommercePackage(fgPkg)
-                val needStage2Screenshot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (
+                val needStage2Screenshot = frozenScreenshot != null && (
                     bestRecord == null ||
                         bestConfidence < 0.84f ||
                         stage1MerchantNoisy ||
                         (prefs.receiptCloudVisionFallbackEnabled && isComplexCommerce)
                     )
 
-                // Stage 2: Android 11+ in-memory silent screenshot OCR (+ Stage 3 Cloud Vision / Hybrid LLM escalation)
-                if (needStage2Screenshot) {
-                    edgeOverlayManager?.setTemporarilyHidden(true)
-                    edgeOverlayManager?.setIslandInvisibleForScreenshot(true)
-                    delay(75L)
-                    val bmp = captureScreenBitmapApi30()
-                    edgeOverlayManager?.setIslandInvisibleForScreenshot(false)
-                    updateEdgeVisibilityForPackage(fgPkg)
+                // Stage 2: Run local OCR on the ALREADY-FROZEN T=0 screenshot (never re-captures a swiped-away screen!)
+                if (needStage2Screenshot && frozenScreenshot != null) {
+                    edgeOverlayManager?.updateScanningIslandMessage("正在精准识别商户与金额…")
+                    NotificationHelper.showParsingProgressIsland(applicationContext, "正在精准识别商户与金额", "本地 OCR + 智能校准中…")
+                    val ocr = com.example.ai.OnDeviceReceiptOcrEngine.recognizeAndExtract(
+                        bitmap = frozenScreenshot,
+                        captionHint = srcName,
+                        learnedRules = prefs.learnedRules,
+                        customRules = prefs.customRules
+                    )
+                    capturedOcrText = ocr.rawOcrText
 
-                    if (bmp != null) {
-                        retainedBitmap = bmp
-                        edgeOverlayManager?.updateScanningIslandMessage("正在精准识别商户与金额…")
-                        NotificationHelper.showParsingProgressIsland(applicationContext, "正在精准识别商户与金额", "本地 OCR + 智能校准中…")
-                        val ocr = com.example.ai.OnDeviceReceiptOcrEngine.recognizeAndExtract(
-                            bitmap = bmp,
-                            captionHint = srcName,
-                            learnedRules = prefs.learnedRules,
-                            customRules = prefs.customRules
+                    // Stage 2 Balance Check: detect account balance pages rendered as custom Canvas/WebView/Flutter
+                    val ocrBalanceLines = (ocr.rawOcrText.lines() + spatialNodes.map { it.text })
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    val ocrBalances = com.example.ai.AccountBalanceScreenParser.parseAccountBalanceScreen(
+                        lines = ocrBalanceLines,
+                        packageName = fgPkg,
+                        existingAccounts = existingAccounts
+                    )
+                    if (ocrBalances.isNotEmpty() && ocrBalances.first().confidence >= 0.80f) {
+                        retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
+                        retainedBitmap = null
+                        NotificationHelper.dismissParsingProgressIsland(applicationContext)
+                        presentedResultOverlay = true
+                        presentAccountBalanceSyncIsland(
+                            detectedList = ocrBalances,
+                            accounts = existingAccounts,
+                            stageLabel = "截屏余额 OCR"
                         )
-                        capturedOcrText = ocr.rawOcrText
+                        return@launch
+                    }
 
-                        // Stage 2 Balance Check: detect account balance pages rendered as custom Canvas/WebView/Flutter
-                        val ocrBalanceLines = (ocr.rawOcrText.lines() + spatialNodes.map { it.text })
-                            .map { it.trim() }
-                            .filter { it.isNotBlank() }
-                        val ocrBalances = com.example.ai.AccountBalanceScreenParser.parseAccountBalanceScreen(
-                            lines = ocrBalanceLines,
-                            packageName = fgPkg,
-                            existingAccounts = existingAccounts
+                    val topDraft = ocr.drafts.firstOrNull { !it.isRefundedOrder } ?: ocr.drafts.firstOrNull()
+                    if (topDraft != null && topDraft.amount > 0.0) {
+                        val ocrMerchant = PaymentScreenNodeParser.sanitizeMerchantName(topDraft.note)
+                            .ifBlank { topDraft.note.ifBlank { "${srcName}消费" } }
+                        val ocrMerchantBetter = stage1MerchantNoisy &&
+                            !PaymentScreenNodeParser.isGenericOrNoisyMerchant(ocrMerchant, srcName)
+                        if (bestRecord == null || ocr.confidence > bestConfidence || ocrMerchantBetter) {
+                            bestRecord = ParsedNotificationRecord(
+                                sourceApp = "$srcName·截屏补记",
+                                accountHint = topDraft.accountHint.ifBlank { PaymentScreenNodeParser.defaultAccountForPackage(fgPkg) },
+                                merchant = ocrMerchant,
+                                amount = topDraft.amount,
+                                type = topDraft.type,
+                                categoryId = topDraft.categoryId,
+                                rawText = ocr.rawOcrText.take(260),
+                                tags = topDraft.tags
+                            )
+                            bestConfidence = if (PaymentScreenNodeParser.isGenericOrNoisyMerchant(ocrMerchant, srcName)) {
+                                minOf(ocr.confidence, 0.72f)
+                            } else ocr.confidence
+                            stageLabel = "静默截屏 OCR"
+                        }
+                    }
+
+                    val mergedGrounding = buildMergedGrounding(ocr.rawOcrText, spatialNodes)
+
+                    val stillUncertainOrNoisy = bestRecord == null ||
+                        bestConfidence < 0.90f ||
+                        PaymentScreenNodeParser.isGenericOrNoisyMerchant(bestRecord.merchant, srcName) ||
+                        isComplexCommerce
+
+                    // Stage 3: Cloud Vision / Hybrid LLM escalation when enabled (auto-skips text-only models)
+                    if (prefs.receiptCloudVisionFallbackEnabled && stillUncertainOrNoisy) {
+                        edgeOverlayManager?.updateScanningIslandMessage("云端高清识图校准中…")
+                        NotificationHelper.showParsingProgressIsland(
+                            applicationContext,
+                            "云端高清识图校准中",
+                            "融合控件树与截屏精准提取…"
                         )
-                        if (ocrBalances.isNotEmpty() && ocrBalances.first().confidence >= 0.80f) {
-                            retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
-                            NotificationHelper.dismissParsingProgressIsland(applicationContext)
-                            presentAccountBalanceSyncIsland(
-                                detectedList = ocrBalances,
-                                accounts = existingAccounts,
-                                stageLabel = "截屏余额 OCR"
+                        val cloudRes = CloudReceiptEnhancer.enhanceScreenshotForCrossAppCapture(
+                            bitmap = frozenScreenshot,
+                            ocrRawText = mergedGrounding,
+                            sourceAppLabel = srcName,
+                            prefs = prefs,
+                            secureStore = store
+                        )
+                        val cloudTop = cloudRes?.first?.firstOrNull()
+                        if (cloudTop != null && cloudTop.amount > 0.0) {
+                            val cleanCloudMerchant = PaymentScreenNodeParser.sanitizeMerchantName(cloudTop.note)
+                                .ifBlank { cloudTop.note.ifBlank { "${srcName}消费" } }
+                            bestRecord = ParsedNotificationRecord(
+                                sourceApp = "$srcName·云端识图",
+                                accountHint = cloudTop.accountHint.ifBlank { PaymentScreenNodeParser.defaultAccountForPackage(fgPkg) },
+                                merchant = cleanCloudMerchant,
+                                amount = cloudTop.amount,
+                                type = cloudTop.type,
+                                categoryId = cloudTop.categoryId,
+                                rawText = mergedGrounding.take(260),
+                                tags = cloudTop.tags
                             )
-                            return@launch
-                        }
-
-                        val topDraft = ocr.drafts.firstOrNull { !it.isRefundedOrder } ?: ocr.drafts.firstOrNull()
-                        if (topDraft != null && topDraft.amount > 0.0) {
-                            val ocrMerchant = PaymentScreenNodeParser.sanitizeMerchantName(topDraft.note)
-                                .ifBlank { topDraft.note.ifBlank { "${srcName}消费" } }
-                            val ocrMerchantBetter = stage1MerchantNoisy &&
-                                !PaymentScreenNodeParser.isGenericOrNoisyMerchant(ocrMerchant, srcName)
-                            if (bestRecord == null || ocr.confidence > bestConfidence || ocrMerchantBetter) {
-                                bestRecord = ParsedNotificationRecord(
-                                    sourceApp = "$srcName·截屏补记",
-                                    accountHint = topDraft.accountHint.ifBlank { PaymentScreenNodeParser.defaultAccountForPackage(fgPkg) },
-                                    merchant = ocrMerchant,
-                                    amount = topDraft.amount,
-                                    type = topDraft.type,
-                                    categoryId = topDraft.categoryId,
-                                    rawText = ocr.rawOcrText.take(260),
-                                    tags = topDraft.tags
-                                )
-                                bestConfidence = if (PaymentScreenNodeParser.isGenericOrNoisyMerchant(ocrMerchant, srcName)) {
-                                    minOf(ocr.confidence, 0.72f)
-                                } else ocr.confidence
-                                stageLabel = "静默截屏 OCR"
-                            }
-                        }
-
-                        val mergedGrounding = buildMergedGrounding(ocr.rawOcrText, spatialNodes)
-
-                        val stillUncertainOrNoisy = bestRecord == null ||
-                            bestConfidence < 0.90f ||
-                            PaymentScreenNodeParser.isGenericOrNoisyMerchant(bestRecord.merchant, srcName) ||
-                            isComplexCommerce
-
-                        // Stage 3: Cloud Vision / Hybrid LLM escalation when enabled (auto-skips text-only models)
-                        if (prefs.receiptCloudVisionFallbackEnabled && stillUncertainOrNoisy) {
-                            edgeOverlayManager?.updateScanningIslandMessage("云端高清识图校准中…")
-                            NotificationHelper.showParsingProgressIsland(
-                                applicationContext,
-                                "云端高清识图校准中",
-                                "融合控件树与截屏精准提取…"
-                            )
-                            val cloudRes = CloudReceiptEnhancer.enhanceScreenshotForCrossAppCapture(
-                                bitmap = bmp,
-                                ocrRawText = mergedGrounding,
-                                sourceAppLabel = srcName,
-                                prefs = prefs,
-                                secureStore = store
-                            )
-                            val cloudTop = cloudRes?.first?.firstOrNull()
-                            if (cloudTop != null && cloudTop.amount > 0.0) {
-                                val cleanCloudMerchant = PaymentScreenNodeParser.sanitizeMerchantName(cloudTop.note)
-                                    .ifBlank { cloudTop.note.ifBlank { "${srcName}消费" } }
-                                bestRecord = ParsedNotificationRecord(
-                                    sourceApp = "$srcName·云端识图",
-                                    accountHint = cloudTop.accountHint.ifBlank { PaymentScreenNodeParser.defaultAccountForPackage(fgPkg) },
-                                    merchant = cleanCloudMerchant,
-                                    amount = cloudTop.amount,
-                                    type = cloudTop.type,
-                                    categoryId = cloudTop.categoryId,
-                                    rawText = mergedGrounding.take(260),
-                                    tags = cloudTop.tags
-                                )
-                                bestConfidence = 0.96f
-                                stageLabel = cloudRes.second
-                                usedCloud = true
-                            }
+                            bestConfidence = 0.96f
+                            stageLabel = cloudRes.second
+                            usedCloud = true
                         }
                     }
                 }
@@ -1381,8 +1398,9 @@ class PaymentAccessibilityService : AccessibilityService() {
                 val matchedRaw = bestRecord
                 if (matchedRaw == null) {
                     retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
+                    retainedBitmap = null
                     edgeOverlayManager?.dismissIsland()
-                    showBriefToast("当前页面未检测到明确金额或账户余额，可手动打开文文拾光记一笔")
+                    showBriefToast("触发页面未检测到明确金额或账户余额，可手动打开文文拾光记一笔")
                     NotificationCaptureDiagnostics.record(
                         pkg = "$fgPkg(手势补记)",
                         snippet = "未识别到实付金额",
@@ -1406,6 +1424,7 @@ class PaymentAccessibilityService : AccessibilityService() {
                     )
                 ) {
                     retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
+                    retainedBitmap = null
                     edgeOverlayManager?.dismissIsland()
                     showBriefToast("20 秒内已记过 ¥${String.format(Locale.US, "%.2f", calibrated.amount)}，已自动防重复")
                     return@launch
@@ -1430,6 +1449,8 @@ class PaymentAccessibilityService : AccessibilityService() {
                 val mode = prefs.gestureConfig.captureResultMode
                 if (mode == GestureCaptureResultMode.SILENT_WITH_UNDO && bestConfidence >= 0.80f) {
                     retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
+                    retainedBitmap = null
+                    presentedResultOverlay = true
                     bookCapturedRecord(calibrated, calibrated.categoryId, stageLabel, silentWithUndo = true)
                 } else {
                     // Retain cached session ONLY while confirmation island is displayed so user can switch OCR / Cloud Vision / Next Model instantly!
@@ -1441,6 +1462,8 @@ class PaymentAccessibilityService : AccessibilityService() {
                         ocrRawText = capturedOcrText,
                         cloudModelOffset = if (usedCloud) 1 else 0
                     )
+                    retainedBitmap = null
+                    presentedResultOverlay = true
                     showDynamicIslandConfirmWithFallback(
                         record = calibrated,
                         stageLabel = stageLabel,
@@ -1449,6 +1472,9 @@ class PaymentAccessibilityService : AccessibilityService() {
                         canRescan = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Manual fallback capture failed", e)
                 retainedBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
@@ -1456,6 +1482,11 @@ class PaymentAccessibilityService : AccessibilityService() {
                 NotificationHelper.dismissParsingProgressIsland(applicationContext)
                 edgeOverlayManager?.dismissIsland()
                 showBriefToast("补记识别失败，请重试或手动记一笔")
+            } finally {
+                if (!presentedResultOverlay) {
+                    NotificationHelper.dismissParsingProgressIsland(applicationContext)
+                    edgeOverlayManager?.dismissIsland()
+                }
             }
         }
     }

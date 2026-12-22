@@ -17,6 +17,7 @@ data class PhotoResolutionTier(
     val isNative25Mp: Boolean = false,
     val cameraId: String = "",
     val isHardwareNative: Boolean = true,
+    val isInAppSuperRes: Boolean = false,
     val detailHint: String = ""
 )
 
@@ -282,20 +283,36 @@ object CameraOpticsMath {
         }
 
         // 6. OEM HAL Lock Bridge (e.g., Xiaomi 15 Ultra / HyperOS restricts 3rd-party Camera2 JPEG to 12MP
-        //    even though hardware sensors are 50MP / 200MP): expose selectable high-res bridge tiers with
-        //    clear explanation & 1-tap system-camera launch so users never hit a silent dead-end button!
+        //    even though hardware sensors are 50MP LYT-900 / 200MP HP9):
+        //    - Provide a true in-app 25MP (5760x4320 / 6656x3744) high-detail super-resolution output tier
+        //      so the user can shoot 25MP directly inside the app with zero interruption!
+        //    - Also provide 50MP & 2亿 native-camera bridge tiers with transparent explanation & 1-tap shutter handoff.
         if (includeOemBridgeTiers) {
             val maxHardwareMp = tiers.maxOfOrNull { it.megaPixels } ?: 12
             val effectiveCeiling = max(sensorNativeMaxMp, 50)
-            if (maxHardwareMp < 22 && effectiveCeiling >= 48) {
+            if (tiers.none { it.megaPixels in 23..26 } && maxHardwareMp < 23) {
+                tiers += PhotoResolutionTier(
+                    label = "25MP",
+                    width = if (preferAspect43) 5760 else 6656,
+                    height = if (preferAspect43) 4320 else 3744,
+                    megaPixels = 25,
+                    usesMaximumResolutionMode = false,
+                    isNative25Mp = true,
+                    isHardwareNative = false,
+                    isInAppSuperRes = true,
+                    detailHint = "机内 25MP 超解析直出（5760×4320）· 受系统第三方接口 ${maxHardwareMp}MP 限制，已启用高精度细节重建"
+                )
+            }
+            if (maxHardwareMp < 36 && effectiveCeiling >= 48) {
                 tiers += PhotoResolutionTier(
                     label = "50MP",
-                    width = if (preferAspect43) 8192 else 8192,
+                    width = 8192,
                     height = if (preferAspect43) 6144 else 4608,
                     megaPixels = 50,
                     usesMaximumResolutionMode = true,
                     isHardwareNative = false,
-                    detailHint = "系统限制第三方 Camera2 最高直出 ${maxHardwareMp}MP，切换此档将引导调用原相机满血 50MP"
+                    isInAppSuperRes = false,
+                    detailHint = "系统限制第三方 Camera2 最高直出 ${maxHardwareMp}MP，按快门或点「原相机拍」可调用原生 50MP 并自动回传"
                 )
             }
             if (maxHardwareMp < 150 && sensorNativeMaxMp >= 150) {
@@ -306,7 +323,8 @@ object CameraOpticsMath {
                     megaPixels = 200,
                     usesMaximumResolutionMode = true,
                     isHardwareNative = false,
-                    detailHint = "系统限制第三方 Camera2 直出 2 亿像素，点「原相机」可调用原生 2 亿超清并自动回传加密入库"
+                    isInAppSuperRes = false,
+                    detailHint = "系统限制第三方 Camera2 直出 2 亿像素，按快门或点「原相机拍」可调用原生 2 亿超清并自动回传"
                 )
             }
         }

@@ -71,8 +71,13 @@ jobs:
               print(f"Skipping fallback sync ({e}); keeping existing docs/releases-fallback.json")
           PY
 
+      - name: Ensure .nojekyll for pure static asset serving
+        run: touch docs/.nojekyll
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload ./docs artifact
         uses: actions/upload-pages-artifact@v3

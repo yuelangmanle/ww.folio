@@ -169,15 +169,15 @@ class CrossAppEdgeOverlayManager(
         mainHandler.post {
             dismissIslandInternal()
 
-            // Layer 1: Dramatic full-screen translucent Liquid-Glass Shockwave Ripples + Prism Edge Aurora
-            // Underlying app screen stays clearly visible (bleeds through luminous frosted glass ripples!)
+            // Layer 1: Crystal-clear, 100% touch-passthrough seamless Liquid-Glass ripple + feathered edge aurora.
+            // NEVER use FLAG_BLUR_BEHIND here: blurring a full-screen accessibility overlay obscures the underlying app
+            // and can cause HyperOS / OEM compositors to freeze or swallow touches!
             runCatching {
                 val wave = LumaEdgeLightWaveView(context)
                 val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 val waveParams = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -190,15 +190,11 @@ class CrossAppEdgeOverlayManager(
                         layoutInDisplayCutoutMode =
                             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     }
-                    // Gentle optical glass refraction behind the wave so underlying screen clearly shines through
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        runCatching { blurBehindRadius = 10 }
-                    }
                 }
                 wave.alpha = 0f
                 windowManager.addView(wave, waveParams)
                 wave.startWave()
-                wave.animate().alpha(1f).setDuration(260L).setInterpolator(luxurySpring).start()
+                wave.animate().alpha(1f).setDuration(240L).setInterpolator(luxurySpring).start()
                 scanWaveView = wave
             }.onFailure {
                 Log.w(TAG, "showScanningIsland wave failed: ${it.message}")
@@ -214,7 +210,7 @@ class CrossAppEdgeOverlayManager(
             if (realSystemIslandActive) {
                 val dismissTask = Runnable { dismissIslandInternal() }
                 autoDismissIslandRunnable = dismissTask
-                mainHandler.postDelayed(dismissTask, 14_000L)
+                mainHandler.postDelayed(dismissTask, 10_000L)
                 return@post
             }
 
@@ -2644,25 +2640,38 @@ class CrossAppEdgeOverlayManager(
     }
 
     /**
-     * Dramatic GPU-friendly full-screen Liquid-Glass Prismatic Ripple & Edge Aurora animation:
-     * - 4 staggered expanding concentric shockwave ripples with refractive specular highlights
-     * - Translucent luminous screen veil so the underlying app clearly shines through the waves
-     * - Sweeping chromatic frosted-glass scan curtain + high-energy 120fps perimeter aurora border
+     * Seamless, crystal-clear Liquid-Glass Ripple & Feathered Perimeter Aurora overlay:
+     * - 100% transparent interior so the underlying app remains razor-sharp and readable (zero blur/fog).
+     * - Single GPU-accelerated Gaussian-feathered perimeter glow (`BlurMaskFilter`) with smoothly rotating
+     *   harmonious SweepGradient (ZERO discrete layered/stepped colored rings!).
+     * - 2 silky expanding radial water-on-glass refraction ripples with multi-stop feathered alpha falloff
+     *   plus a whisper-light translucent glass shimmer sweep.
      */
     private class LumaEdgeLightWaveView(context: Context) : View(context) {
         private val dm = context.resources.displayMetrics
-        private val edgeCornerRadiusPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 40f, dm)
-        private val beamHalfHeightPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 56f, dm)
-        private val beamCoreHeightPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 2.6f, dm)
-        private val strokeLayersDp = floatArrayOf(34f, 22f, 12f, 5.2f, 2.2f)
-        private val strokeAlphas = intArrayOf(38, 66, 114, 185, 245)
+        private val edgeCornerRadiusPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 44f, dm)
+        private val edgeStrokePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 12f, dm)
+        private val edgeBlurPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 18f, dm)
+        private val rimStrokePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.8f, dm)
+        private val rimBlurPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 3.2f, dm)
+        private val beamHalfHeightPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 64f, dm)
 
-        private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val rippleHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val rippleCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val beamCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val auraBlurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = edgeStrokePx
+            maskFilter = android.graphics.BlurMaskFilter(edgeBlurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        private val auraRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = rimStrokePx
+            maskFilter = android.graphics.BlurMaskFilter(rimBlurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
         private val rectF = RectF()
         private val shaderMatrix = Matrix()
 
@@ -2676,19 +2685,21 @@ class CrossAppEdgeOverlayManager(
         private var scanAnimator: ValueAnimator? = null
         private var rippleAnimator: ValueAnimator? = null
 
+        // Harmonious continuous Apple-Intelligence-inspired pastel spectrum (smooth transitions, zero harsh bands)
         private val waveColors = intArrayOf(
-            Color.parseColor("#F5D7A1"), // Luminous Champagne Gold
-            Color.parseColor("#5EEAD4"), // Aurora Prism Cyan
-            Color.parseColor("#818CF8"), // Electric Iris Violet
-            Color.parseColor("#F472B6"), // Refractive Rose Glow
-            Color.parseColor("#38BDF8"), // Glacial Sky Blue
-            Color.parseColor("#F5D7A1")  // Seamless loop
+            Color.parseColor("#F5DFB6"), // Soft Champagne Gold
+            Color.parseColor("#B6F0E6"), // Pearlescent Mint Aqua
+            Color.parseColor("#93C5FD"), // Liquid Sky Blue
+            Color.parseColor("#C4B5FD"), // Ethereal Lavender
+            Color.parseColor("#F9B4D2"), // Soft Rose Quartz
+            Color.parseColor("#FCD39D"), // Warm Amber Silk
+            Color.parseColor("#F5DFB6")  // Seamless 360 loop
         )
 
         fun startWave() {
             stopWave()
             waveAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
-                duration = 1750L
+                duration = 2600L
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
                 addUpdateListener {
@@ -2698,17 +2709,17 @@ class CrossAppEdgeOverlayManager(
                 start()
             }
             scanAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1350L
+                duration = 1900L
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
-                interpolator = PathInterpolator(0.32f, 0f, 0.22f, 1f)
+                interpolator = PathInterpolator(0.36f, 0f, 0.24f, 1f)
                 addUpdateListener {
                     scanProgress = it.animatedValue as Float
                 }
                 start()
             }
             rippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1650L
+                duration = 2100L
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
                 addUpdateListener {
@@ -2739,8 +2750,8 @@ class CrossAppEdgeOverlayManager(
             if (w <= 0 || h <= 0) return
 
             val cx = w / 2f
-            val cy = h * 0.44f
-            val maxDiagRadius = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat() * 0.72f
+            val cy = h * 0.46f
+            val maxDiagRadius = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat() * 0.68f
 
             if (sweepShader == null || lastShaderW != w || lastShaderH != h) {
                 lastShaderW = w
@@ -2748,105 +2759,83 @@ class CrossAppEdgeOverlayManager(
                 sweepShader = SweepGradient(cx, h / 2f, waveColors, null)
             }
 
-            // 1. Translucent breathing glass veil (keeps underlying screen crisp & clearly visible through the aura)
-            val breath = 0.5f + 0.5f * kotlin.math.sin(Math.toRadians((rotationDeg * 2.0))).toFloat()
-            veilPaint.shader = android.graphics.RadialGradient(
-                cx,
-                cy,
-                maxDiagRadius,
-                intArrayOf(
-                    Color.argb((14 + 10 * breath).toInt(), 94, 234, 212),
-                    Color.argb((22 + 12 * breath).toInt(), 129, 140, 248),
-                    Color.argb((38 + 14 * breath).toInt(), 10, 12, 18)
-                ),
-                floatArrayOf(0f, 0.58f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), veilPaint)
-
-            val shader = sweepShader ?: return
-            shaderMatrix.reset()
-            shaderMatrix.setRotate(rotationDeg, cx, h / 2f)
-            shader.setLocalMatrix(shaderMatrix)
-
-            // 2. Layered expanding concentric Liquid-Glass shockwave ripples (4 staggered waves!)
-            val rippleOffsets = floatArrayOf(0f, 0.25f, 0.50f, 0.75f)
-            val baseHaloStroke = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 26f, dm)
-            val baseCoreStroke = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 2.8f, dm)
-            rippleHaloPaint.shader = shader
-            rippleCorePaint.shader = shader
-
+            // 1. Two silky expanding water-on-glass RadialGradient ripples (zero hard strokes, 100% see-through!)
+            val rippleOffsets = floatArrayOf(0f, 0.50f)
+            val bandWidthRatio = 0.24f
             for (offset in rippleOffsets) {
                 val rawT = (ripplePhase + offset) % 1f
-                // Ease-out quadratic expansion for energetic punchy shockwave feel
-                val eased = 1f - (1f - rawT) * (1f - rawT)
-                val radius = maxDiagRadius * (0.06f + 0.96f * eased)
-                val fade = (kotlin.math.sin(rawT * Math.PI).toFloat()).coerceIn(0f, 1f) * (1f - rawT * 0.45f)
-                if (fade > 0.02f) {
-                    // Wide refractive glass ripple halo
-                    rippleHaloPaint.strokeWidth = baseHaloStroke * (0.65f + 0.75f * eased)
-                    rippleHaloPaint.alpha = (88 * fade).toInt().coerceIn(0, 255)
-                    canvas.drawCircle(cx, cy, radius, rippleHaloPaint)
+                val eased = 1f - (1f - rawT) * (1f - rawT) * (1f - rawT)
+                val outerR = maxDiagRadius * (0.14f + 0.96f * eased)
+                val fade = kotlin.math.sin(rawT * Math.PI).toFloat().coerceIn(0f, 1f) * (1f - rawT * 0.35f)
+                if (fade > 0.015f && outerR > 8f) {
+                    val innerStop = (1f - bandWidthRatio).coerceIn(0.45f, 0.86f)
+                    val midBefore = innerStop + (1f - innerStop) * 0.35f
+                    val crestStop = innerStop + (1f - innerStop) * 0.62f
+                    val midAfter = innerStop + (1f - innerStop) * 0.84f
 
-                    // Crisp specular inner caustic ring
-                    rippleCorePaint.strokeWidth = baseCoreStroke * (1.25f - 0.5f * rawT)
-                    rippleCorePaint.alpha = (220 * fade).toInt().coerceIn(0, 255)
-                    canvas.drawCircle(cx, cy, radius, rippleCorePaint)
+                    val softTintAlpha = (24f * fade).toInt().coerceIn(0, 255)
+                    val crestWhiteAlpha = (56f * fade).toInt().coerceIn(0, 255)
+                    val outerTintAlpha = (20f * fade).toInt().coerceIn(0, 255)
+
+                    ripplePaint.shader = android.graphics.RadialGradient(
+                        cx,
+                        cy,
+                        outerR,
+                        intArrayOf(
+                            Color.TRANSPARENT,
+                            Color.argb(softTintAlpha, 182, 240, 230),
+                            Color.argb(crestWhiteAlpha, 255, 252, 244),
+                            Color.argb(outerTintAlpha, 245, 223, 182),
+                            Color.TRANSPARENT
+                        ),
+                        floatArrayOf(innerStop, midBefore, crestStop, midAfter, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, outerR, ripplePaint)
                 }
             }
 
-            // 3. Multi-layered iridescent perimeter edge aurora (high energy, silky 120fps)
-            auraPaint.shader = shader
-            for (i in strokeLayersDp.indices) {
-                val strokePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, strokeLayersDp[i], dm)
-                val inset = strokePx * 0.40f
-                rectF.set(inset, inset, w - inset, h - inset)
-                auraPaint.strokeWidth = strokePx
-                auraPaint.alpha = strokeAlphas[i]
-                canvas.drawRoundRect(rectF, edgeCornerRadiusPx, edgeCornerRadiusPx, auraPaint)
-            }
-
-            // 4. Sweeping luminous frosted-glass scanline curtain
+            // 2. Whisper-light translucent glass refraction sheen sweeping vertically (completely readable beneath)
             val beamY = h * (0.08f + 0.84f * scanProgress)
-            val edgeFade = (kotlin.math.sin(scanProgress * Math.PI).toFloat()).coerceIn(0f, 1f)
+            val edgeFade = kotlin.math.sin(scanProgress * Math.PI).toFloat().coerceIn(0f, 1f)
             if (edgeFade > 0.02f) {
-                val beamAlpha = (82 * edgeFade).toInt()
-                val coreAlpha = (210 * edgeFade).toInt()
+                val peakAlpha = (26f * edgeFade).toInt().coerceIn(0, 255)
+                val shoulderAlpha = (11f * edgeFade).toInt().coerceIn(0, 255)
                 beamPaint.shader = LinearGradient(
                     0f, beamY - beamHalfHeightPx,
                     0f, beamY + beamHalfHeightPx,
                     intArrayOf(
                         Color.TRANSPARENT,
-                        Color.argb(beamAlpha, 245, 215, 161),
-                        Color.argb((beamAlpha * 1.2f).toInt().coerceAtMost(255), 94, 234, 212),
-                        Color.argb((beamAlpha * 0.85f).toInt().coerceAtMost(255), 129, 140, 248),
+                        Color.argb(shoulderAlpha, 182, 240, 230),
+                        Color.argb(peakAlpha, 255, 252, 245),
+                        Color.argb(shoulderAlpha, 245, 223, 182),
                         Color.TRANSPARENT
                     ),
-                    floatArrayOf(0f, 0.34f, 0.50f, 0.66f, 1f),
+                    floatArrayOf(0f, 0.28f, 0.50f, 0.72f, 1f),
                     Shader.TileMode.CLAMP
                 )
                 canvas.drawRect(0f, beamY - beamHalfHeightPx, w.toFloat(), beamY + beamHalfHeightPx, beamPaint)
-
-                beamCorePaint.shader = LinearGradient(
-                    0f, beamY, w.toFloat(), beamY,
-                    intArrayOf(
-                        Color.TRANSPARENT,
-                        Color.argb(coreAlpha, 245, 215, 161),
-                        Color.argb(coreAlpha, 255, 255, 255),
-                        Color.argb(coreAlpha, 94, 234, 212),
-                        Color.TRANSPARENT
-                    ),
-                    floatArrayOf(0.03f, 0.28f, 0.50f, 0.72f, 0.97f),
-                    Shader.TileMode.CLAMP
-                )
-                canvas.drawRect(
-                    0f,
-                    beamY - beamCoreHeightPx / 2f,
-                    w.toFloat(),
-                    beamY + beamCoreHeightPx / 2f,
-                    beamCorePaint
-                )
             }
+
+            // 3. Seamless Gaussian-feathered perimeter edge aurora (ONE continuous glow + subtle hairline — ZERO stepped rings!)
+            val shader = sweepShader ?: return
+            shaderMatrix.reset()
+            shaderMatrix.setRotate(rotationDeg, cx, h / 2f)
+            shader.setLocalMatrix(shaderMatrix)
+
+            val breath = 0.84f + 0.16f * kotlin.math.sin(Math.toRadians((rotationDeg * 2.0))).toFloat()
+            val inset = edgeStrokePx * 0.35f
+            rectF.set(inset, inset, w - inset, h - inset)
+
+            auraBlurPaint.shader = shader
+            auraBlurPaint.alpha = (165 * breath).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(rectF, edgeCornerRadiusPx, edgeCornerRadiusPx, auraBlurPaint)
+
+            val rimInset = rimStrokePx * 0.6f
+            rectF.set(rimInset, rimInset, w - rimInset, h - rimInset)
+            auraRimPaint.shader = shader
+            auraRimPaint.alpha = (210 * breath).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(rectF, edgeCornerRadiusPx, edgeCornerRadiusPx, auraRimPaint)
         }
     }
 

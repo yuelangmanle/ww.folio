@@ -498,11 +498,17 @@ class V60ShiguangEraTest {
             preferAspect43 = true,
             includeOemBridgeTiers = true
         )
-        assertEquals(listOf("12MP", "50MP", "2亿"), xiaomiLocked.map { it.label })
+        assertEquals(listOf("12MP", "25MP", "50MP", "2亿"), xiaomiLocked.map { it.label })
         assertTrue(xiaomiLocked[0].isHardwareNative)
         assertFalse(xiaomiLocked[1].isHardwareNative)
+        assertTrue(xiaomiLocked[1].isInAppSuperRes)
         assertFalse(xiaomiLocked[2].isHardwareNative)
-        assertTrue(xiaomiLocked[2].detailHint.contains("原相机"))
+        assertFalse(xiaomiLocked[3].isHardwareNative)
+        assertTrue(xiaomiLocked[3].detailHint.contains("原相机"))
+        assertEquals(
+            "https://yuelangmanle.github.io/ww.folio/",
+            com.example.ui.screens.buildOfficialWebsiteUrl("yuelangmanle/ww.folio")
+        )
 
         // Case B: Physical camera exposes native 50MP max-res stream
         val physicalExposed = CameraOpticsMath.selectAdaptivePhotoTiers(

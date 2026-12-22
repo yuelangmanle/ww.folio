@@ -338,6 +338,7 @@ class LocalSecureStore(private val context: Context) {
             put("routeIds", JSONArray(cleanRoutes))
             put("usesPerRoute", cleanUses)
             put("visionOverrides", cleanVision)
+            put("idleResetMinutes", config.idleResetMinutes.coerceAtLeast(0))
         }.toString()
         context.lumaDataStore.edit { it[Keys.CLOUD_MODEL_POOL_JSON] = json }
     }
@@ -447,7 +448,8 @@ class LocalSecureStore(private val context: Context) {
                 strategy = CloudPoolStrategy.fromKey(obj.optString("strategy", CloudPoolStrategy.FAILOVER.name)),
                 routeIds = routes,
                 usesPerRoute = usesMap,
-                visionOverrides = visionMap
+                visionOverrides = visionMap,
+                idleResetMinutes = obj.optInt("idleResetMinutes", 0).coerceAtLeast(0)
             )
         }.getOrDefault(CloudModelPoolConfig())
     }

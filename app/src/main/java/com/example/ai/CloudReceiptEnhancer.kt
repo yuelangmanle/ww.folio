@@ -235,10 +235,22 @@ object CloudReceiptEnhancer {
         val candidates: List<Pair<ApiProfile, Boolean>> = if (rotatedVision.isNotEmpty()) {
             rotatedVision.take(3).map { it to true }
         } else if (ocrRawText.trim().length >= 6) {
-            val textOnly = prefs.apiProfiles
-                .filter { !it.isBuiltIn && it.engineType == AiEngineType.CUSTOM_CLOUD_API && it.baseUrl.isNotBlank() }
-                .take(2)
-            textOnly.map { it to false }
+            val pool = prefs.cloudModelPool
+            val textCandidates = if (pool.enabled && pool.routeIds.isNotEmpty()) {
+                CloudModelPoolScheduler.buildAttemptOrder(
+                    pool = pool,
+                    profiles = prefs.apiProfiles,
+                    primaryProfile = null,
+                    requireVision = false,
+                    advanceCursor = preferredCandidateOffset == null,
+                    strictVisionOnly = false
+                ).take(3)
+            } else {
+                prefs.apiProfiles
+                    .filter { !it.isBuiltIn && it.engineType == AiEngineType.CUSTOM_CLOUD_API && it.baseUrl.isNotBlank() }
+                    .take(2)
+            }
+            textCandidates.map { it to false }
         } else {
             emptyList()
         }

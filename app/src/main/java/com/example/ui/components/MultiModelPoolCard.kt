@@ -228,6 +228,107 @@ fun MultiModelPoolCard(
             color = luma.champagne
         )
 
+        // Transparent Pool Scheduling Rules + Optional Idle Auto-Reset + Live Next-Up Indicator
+        if (routes.isNotEmpty()) {
+            var cursorResetTick by remember { mutableIntStateOf(0) }
+            val nextModelName = remember(routes, pool.strategy, pool.usesPerRoute, pool.idleResetMinutes, cursorResetTick) {
+                CloudModelPoolScheduler.peekNextModelLabel(pool, prefs.apiProfiles)
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(luma.subtleFill)
+                    .border(0.6.dp, luma.glassBorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (nextModelName != null) "下一次调用：$nextModelName" else "全局统一云端模型池",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = luma.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                    )
+                    if (pool.strategy == CloudPoolStrategy.ROUND_ROBIN && routes.size >= 2) {
+                        Box(
+                            modifier = Modifier
+                                .testTag("btn_reset_pool_cursor")
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(luma.champagne.copy(alpha = 0.16f))
+                                .border(0.6.dp, luma.champagne.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    CloudModelPoolScheduler.resetCursor()
+                                    cursorResetTick++
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "归位首位",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = luma.champagne,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "所有云端 AI 场景（财务顾问、快记解析、票据识图、跨应用补记）共用同一轮询池与指针；识图场景自动跳过纯文本模型。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = luma.textSecondary
+                )
+                if (pool.strategy == CloudPoolStrategy.ROUND_ROBIN) {
+                    val resetOptions = listOf(
+                        0 to "纯顺序不重置",
+                        10 to "闲10分归位",
+                        60 to "闲1小时归位",
+                        1440 to "隔日归位"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        resetOptions.forEach { (mins, label) ->
+                            val selected = pool.idleResetMinutes == mins
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) luma.fabContainer else luma.glassSurface)
+                                    .border(
+                                        0.6.dp,
+                                        if (selected) Color.Transparent else luma.glassBorderSubtle,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onUpdateCloudModelPool(pool.copy(idleResetMinutes = mins))
+                                    }
+                                    .padding(vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) luma.fabContent else luma.textSecondary,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Vision vs Text-Only capability summary + Multi-Select drag mode toggle
         if (routes.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))

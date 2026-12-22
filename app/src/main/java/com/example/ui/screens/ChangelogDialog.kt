@@ -51,6 +51,19 @@ fun ChangelogDialog(
     val luma = LocalLumaColors.current
     val releases = listOf(
         ReleaseNoteEntry(
+            version = "v6.2.0",
+            buildLabel = "Build 39 · 旗舰多摄高像素 HUD、5GHz Wi-Fi Direct 并发极速互传、同心液态玻璃涟漪与全品牌实况岛、云端多模型轮询透明归位与 Apple 级官网上线",
+            date = "2026-12",
+            headline = "针对小米 15 Ultra 等旗舰真机全面升级多摄高像素探测、Wi-Fi Direct 路由器共存与高速媒体流传输、通透同心涟漪识屏动效、全品牌真系统实况岛联动，并统一透明化云端多模型轮询池规则与上线自动同步 GitHub Pages 官网",
+            highlights = listOf(
+                "旗舰多摄高像素探测与 HUD 视觉反馈：遍历全部逻辑/物理 Camera2 镜头与最大像素流，启用传感器最大像素模式时自动关闭 ZSL；针对小米澎湃 OS 等对第三方 Camera2 限锁 12MP 的机型，提供清晰 50MP / 2亿像素档位提示与 HUD 一键直达系统原相机拍完自动入库。",
+                "Wi-Fi Direct STA+P2P 并发优化 & 媒体传输提速：自动侦测当前路由器 5GHz/2.4GHz 频段并启用 SCC 自适应并发，大幅改善「一机连路由器、一机仅开 Wi-Fi」的直连稳定性；升级 512KB TCP 窗口、256KB 流缓冲与 512KB 媒体分片（消除每 4KB 冗余刷新），显著提升照片与视频同步速率。",
+                "通透液态玻璃同心涟漪动效 & 全品牌真系统实况岛：重塑全屏识屏动效为四层同心棱镜折射涟漪 + 底层屏幕通透映出；系统真超级岛生效时不再叠画不可点的顶部黑胶囊，兜底模式升级为可点击/可取消/可上滑关闭的液态玻璃交互胶囊，并新增华为 HarmonyOS 实况窗与三星 One UI Now Bar 协议适配。",
+                "云端多模型轮询池透明规则与空闲自动归位：明确全场景云端 AI（财务顾问、快记解析、票据识图、跨应用补记）共用同一调度池与指针；新增「纯顺序不重置 / 闲10分 / 闲1小时 / 隔日归位」选项、实时下一次调用模型预览与「一键归位首位」按钮。",
+                "全新 Apple 级响应式官方网站（GitHub Pages）：电脑/手机端自适应液态玻璃设计，自动联动 GitHub Releases 实时更新最新版 APK 下载链接与版本日志。"
+            )
+        ),
+        ReleaseNoteEntry(
             version = "v6.1.0",
             buildLabel = "Build 38 · 全链路真机精雕：LTPO 120Hz 视图帧率投票、澎湃 OS 弹窗零截断与丝滑全屏形变、原生 Ultra HDR 专业相机 + 一指连续弧形轮盘 + 2亿自适应像素、视频/实况真比例播放、月报海报零闪退、桌面小组件焕新与 PDF 拾光图文逐页预览",
             date = "2026-12",

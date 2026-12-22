@@ -488,4 +488,109 @@ class V60ShiguangEraTest {
             withSixPhotosMetrics.estimatedPageCount >= 2
         )
     }
+
+    @Test
+    fun v62_cameraAdaptiveTiers_handlesXiaomiHalLockWithBridgeAndPreservesCameraId() {
+        // Case A: Xiaomi 15 Ultra HAL caps 3rd-party Camera2 JPEG to 12MP even though 200MP sensor exists
+        val xiaomiLocked = CameraOpticsMath.selectAdaptivePhotoTiers(
+            candidates = listOf(com.example.media.CameraResolutionCandidate(4080, 3060, false, "")),
+            sensorNativeMaxMp = 200,
+            preferAspect43 = true,
+            includeOemBridgeTiers = true
+        )
+        assertEquals(listOf("12MP", "50MP", "2亿"), xiaomiLocked.map { it.label })
+        assertTrue(xiaomiLocked[0].isHardwareNative)
+        assertFalse(xiaomiLocked[1].isHardwareNative)
+        assertFalse(xiaomiLocked[2].isHardwareNative)
+        assertTrue(xiaomiLocked[2].detailHint.contains("原相机"))
+
+        // Case B: Physical camera exposes native 50MP max-res stream
+        val physicalExposed = CameraOpticsMath.selectAdaptivePhotoTiers(
+            candidates = listOf(
+                com.example.media.CameraResolutionCandidate(4080, 3060, false, ""),
+                com.example.media.CameraResolutionCandidate(8192, 6144, true, "2")
+            ),
+            sensorNativeMaxMp = 50,
+            preferAspect43 = true,
+            includeOemBridgeTiers = true
+        )
+        val tier50 = physicalExposed.first { it.label == "50MP" }
+        assertTrue(tier50.isHardwareNative)
+        assertTrue(tier50.usesMaximumResolutionMode)
+        assertEquals("2", tier50.cameraId)
+    }
+
+    @Test
+    fun v62_wifiDirectSccBandSelection_matchesRouterAndHighSpeedChannel() {
+        assertEquals(
+            android.net.wifi.p2p.WifiP2pConfig.GROUP_OWNER_BAND_AUTO,
+            com.example.sync.NearFieldSyncEngine.chooseOptimalP2pOperatingBand(5180)
+        )
+        assertEquals(
+            android.net.wifi.p2p.WifiP2pConfig.GROUP_OWNER_BAND_2GHZ,
+            com.example.sync.NearFieldSyncEngine.chooseOptimalP2pOperatingBand(2437)
+        )
+        assertEquals(
+            android.net.wifi.p2p.WifiP2pConfig.GROUP_OWNER_BAND_AUTO,
+            com.example.sync.NearFieldSyncEngine.chooseOptimalP2pOperatingBand(null)
+        )
+    }
+
+    @Test
+    fun v62_oemLiveIsland_supportsHuaweiHarmonyAndSamsungOneUi() {
+        val hwBrand = com.example.auto.OemLiveIslandAdapter.detectBrand("HUAWEI", "HUAWEI", "HarmonyOS 4.2", 34)
+        assertEquals(com.example.auto.OemIslandBrand.HUAWEI_HARMONY, hwBrand)
+        val hwPayload = com.example.auto.OemLiveIslandAdapter.buildOemLivePayloadMap(
+            brand = hwBrand,
+            title = "已入账 -¥28",
+            subtitle = "咖啡",
+            chipText = "-¥28",
+            accentColorInt = 0xFF1D2430.toInt()
+        )
+        assertEquals(true, hwPayload["hw_live_view"])
+
+        val samBrand = com.example.auto.OemLiveIslandAdapter.detectBrand("samsung", "samsung", "OneUI 7", 36)
+        assertEquals(com.example.auto.OemIslandBrand.SAMSUNG_ONEUI, samBrand)
+        val samPayload = com.example.auto.OemLiveIslandAdapter.buildOemLivePayloadMap(
+            brand = samBrand,
+            title = "已入账 -¥28",
+            subtitle = "咖啡",
+            chipText = "-¥28",
+            accentColorInt = 0xFF1D2430.toInt()
+        )
+        assertEquals("-¥28", samPayload["android.ongoingActivityNoti.chipExpandedText"])
+    }
+
+    @Test
+    fun v62_cloudModelPoolScheduler_idleResetAndSequentialQuotas() {
+        val provider = com.example.ai.ApiProfile(
+            id = "p_custom",
+            name = "CustomHub",
+            engineType = com.example.ai.AiEngineType.CUSTOM_CLOUD_API,
+            baseUrl = "https://api.example.com/v1",
+            modelName = "model-a",
+            models = listOf("model-a", "model-b")
+        )
+        val rA = com.example.ai.ApiProfile.cloudModelRouteId("p_custom", "model-a")
+        val rB = com.example.ai.ApiProfile.cloudModelRouteId("p_custom", "model-b")
+        val pool = com.example.ai.CloudModelPoolConfig(
+            enabled = true,
+            strategy = com.example.ai.CloudPoolStrategy.ROUND_ROBIN,
+            routeIds = listOf(rA, rB),
+            usesPerRoute = mapOf(rA to 2, rB to 1),
+            idleResetMinutes = 10
+        )
+
+        com.example.ai.CloudModelPoolScheduler.resetCursor()
+        val t0 = 1_700_000_000_000L
+        assertEquals("model-a", com.example.ai.CloudModelPoolScheduler.buildAttemptOrder(pool, listOf(provider), nowMs = t0).first().modelName)
+        assertEquals("model-a", com.example.ai.CloudModelPoolScheduler.buildAttemptOrder(pool, listOf(provider), nowMs = t0 + 60_000L).first().modelName)
+        assertEquals("model-b", com.example.ai.CloudModelPoolScheduler.buildAttemptOrder(pool, listOf(provider), nowMs = t0 + 120_000L).first().modelName)
+
+        // Still within 10-min idle window -> wraps sequentially to model-a
+        assertEquals("model-a", com.example.ai.CloudModelPoolScheduler.buildAttemptOrder(pool, listOf(provider), nowMs = t0 + 180_000L).first().modelName)
+        // Next would be model-a (2nd use), then model-b; simulate 15-min idle -> resets cleanly to model-a slot 0!
+        assertEquals("model-a", com.example.ai.CloudModelPoolScheduler.buildAttemptOrder(pool, listOf(provider), nowMs = t0 + 180_000L + 15 * 60_000L).first().modelName)
+        assertEquals("model-a", com.example.ai.CloudModelPoolScheduler.peekNextModelLabel(pool, listOf(provider), nowMs = t0 + 180_000L + 16 * 60_000L))
+    }
 }

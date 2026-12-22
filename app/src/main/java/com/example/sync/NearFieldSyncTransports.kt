@@ -508,8 +508,7 @@ class NearFieldSyncEngine(private val context: Context) {
             try {
                 while (!server.isClosed) {
                     val client = server.accept()
-                    client.tcpNoDelay = true
-                    client.soTimeout = 60_000
+                    tuneHighThroughputTcpSocket(client)
                     val peerIp = client.inetAddress?.hostAddress.orEmpty()
                     onClientConnected(
                         SyncStreamConnection(
@@ -604,8 +603,7 @@ class NearFieldSyncEngine(private val context: Context) {
             try {
                 if (attempt > 0) delay(280L * attempt)
                 val socket = createRoutedClientSocket(hostIp, channel, connectTimeoutMs, target)
-                socket.tcpNoDelay = true
-                socket.soTimeout = 60_000
+                tuneHighThroughputTcpSocket(socket)
                 return@withContext SyncStreamConnection(
                     inputStream = socket.getInputStream(),
                     outputStream = socket.getOutputStream(),
@@ -702,8 +700,36 @@ class NearFieldSyncEngine(private val context: Context) {
         }
 
         return Socket().apply {
+            tuneHighThroughputTcpSocket(this)
             connect(target, connectTimeoutMs)
         }
+    }
+
+    private fun tuneHighThroughputTcpSocket(socket: Socket) {
+        runCatching { socket.tcpNoDelay = true }
+        runCatching { socket.soTimeout = 90_000 }
+        runCatching { socket.sendBufferSize = 512 * 1024 }
+        runCatching { socket.receiveBufferSize = 512 * 1024 }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun detectActiveWifiStaFrequencyMhz(): Int? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val activeNet = findActiveWifiNetwork() ?: cm?.activeNetwork
+                val caps = activeNet?.let { cm?.getNetworkCapabilities(it) }
+                val wifiInfo = caps?.transportInfo as? android.net.wifi.WifiInfo
+                val freq = wifiInfo?.frequency ?: 0
+                if (freq > 2000) return freq
+            }
+        }
+        return runCatching {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            val freq = wm?.connectionInfo?.frequency ?: 0
+            if (freq > 2000) freq else null
+        }.getOrNull()
     }
 
     private fun bindReusableServerSocket(preferredPort: Int): ServerSocket {
@@ -899,15 +925,14 @@ class NearFieldSyncEngine(private val context: Context) {
             try {
                 while (!server.isClosed) {
                     val client = server.accept()
-                    client.tcpNoDelay = true
-                    client.soTimeout = 60_000
+                    tuneHighThroughputTcpSocket(client)
                     onClientConnected(
                         SyncStreamConnection(
                             inputStream = client.getInputStream(),
                             outputStream = client.getOutputStream(),
                             peerLabel = "Wi-Fi 直连手机",
                             channel = SyncTransportChannel.WIFI_DIRECT,
-                            transportLabel = "Wi-Fi 直连点对点通道",
+                            transportLabel = "Wi-Fi 直连高速通道",
                             closeable = client
                         )
                     )
@@ -1033,16 +1058,29 @@ class NearFieldSyncEngine(private val context: Context) {
     ) {
         if (p2pServerSocket == null) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val customConfig = runCatching {
-                WifiP2pConfig.Builder()
-                    .setNetworkName(deterministicSsid)
-                    .setPassphrase(deterministicPass)
-                    .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
-                    .build()
-            }.getOrNull()
-            if (customConfig != null) {
+            // Detect active STA router band so Wi-Fi Direct uses Single-Channel Concurrency (SCC)
+            // instead of conflicting with a connected 5GHz router when the peer has Wi-Fi idle/unconnected!
+            val staFreqMhz = detectActiveWifiStaFrequencyMhz()
+            val primaryBand = chooseOptimalP2pOperatingBand(staFreqMhz)
+
+            fun tryCustomCreate(band: Int, onFail: () -> Unit) {
+                val cfg = runCatching {
+                    val builder = WifiP2pConfig.Builder()
+                        .setNetworkName(deterministicSsid)
+                        .setPassphrase(deterministicPass)
+                    if (band == WifiP2pConfig.GROUP_OWNER_BAND_5GHZ || band == WifiP2pConfig.GROUP_OWNER_BAND_2GHZ) {
+                        builder.setGroupOperatingBand(band)
+                    } else {
+                        builder.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
+                    }
+                    builder.build()
+                }.getOrNull()
+                if (cfg == null) {
+                    onFail()
+                    return
+                }
                 runCatching {
-                    mgr.createGroup(ch, customConfig, object : WifiP2pManager.ActionListener {
+                    mgr.createGroup(ch, cfg, object : WifiP2pManager.ActionListener {
                         override fun onSuccess() {
                             onDeviceIdentity(
                                 WifiDirectHostIdentity(
@@ -1052,18 +1090,30 @@ class NearFieldSyncEngine(private val context: Context) {
                                 )
                             )
                             pollGroupIdentity()
-                            mainHandler.postDelayed(pollGroupIdentity, 700L)
-                            mainHandler.postDelayed(pollGroupIdentity, 1600L)
+                            mainHandler.postDelayed(pollGroupIdentity, 650L)
+                            mainHandler.postDelayed(pollGroupIdentity, 1500L)
                             runCatching { mgr.discoverPeers(ch, null) }
                         }
                         override fun onFailure(reason: Int) {
-                            Log.w(TAG, "Custom createGroup failed ($reason), falling back to default createGroup")
-                            createLegacyP2pGroup(mgr, ch, pollGroupIdentity)
+                            Log.w(TAG, "Custom createGroup band=$band failed ($reason)")
+                            onFail()
                         }
                     })
-                }.onFailure { createLegacyP2pGroup(mgr, ch, pollGroupIdentity) }
-                return
+                }.onFailure { onFail() }
             }
+
+            // Try SCC-friendly auto/matched band first (5GHz speed & zero router-channel clash),
+            // then fall back to 2.4GHz, then legacy system-managed createGroup.
+            tryCustomCreate(primaryBand) {
+                if (primaryBand != WifiP2pConfig.GROUP_OWNER_BAND_2GHZ) {
+                    tryCustomCreate(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ) {
+                        createLegacyP2pGroup(mgr, ch, pollGroupIdentity)
+                    }
+                } else {
+                    createLegacyP2pGroup(mgr, ch, pollGroupIdentity)
+                }
+            }
+            return
         }
         createLegacyP2pGroup(mgr, ch, pollGroupIdentity)
     }
@@ -1266,10 +1316,12 @@ class NearFieldSyncEngine(private val context: Context) {
                         p2pSsid.isNotBlank() && p2pPass.length >= 8
                     ) {
                         runCatching {
+                            // Use AUTO band so client seamlessly joins BOTH 5GHz SCC and 2.4GHz Group Owners
+                            // even when one phone is attached to a 5GHz router and the other has Wi-Fi idle!
                             val fastCfg = WifiP2pConfig.Builder()
                                 .setNetworkName(p2pSsid)
                                 .setPassphrase(p2pPass)
-                                .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
+                                .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
                                 .build()
                             connectWithConfig(fastCfg, targetP2pName.ifBlank { fallbackDeviceName })
                         }.onFailure {
@@ -1884,6 +1936,22 @@ class NearFieldSyncEngine(private val context: Context) {
                 .maxByOrNull { it.first }
                 ?.second
                 .orEmpty()
+        }
+
+        /**
+         * Selects the optimal Wi-Fi Direct Group Owner operating band for STA+P2P Single-Channel Concurrency (SCC):
+         * - Connected to 5GHz router (`freq >= 4900 MHz`): prefer AUTO/5GHz so the Wi-Fi chip shares the router's
+         *   5GHz channel cleanly without dropping the link AND achieves 5GHz transfer speeds (30-80 MB/s).
+         * - Connected to 2.4GHz router (`2400..2500 MHz`): match 2.4GHz to prevent cross-band radio switching failures.
+         * - Not connected to any router (`null` or `<= 0`): use AUTO so modern Wi-Fi 6/7 phones negotiate 5GHz freely.
+         */
+        fun chooseOptimalP2pOperatingBand(staFrequencyMhz: Int?): Int {
+            return when {
+                staFrequencyMhz == null || staFrequencyMhz <= 0 -> WifiP2pConfig.GROUP_OWNER_BAND_AUTO
+                staFrequencyMhz >= 4900 -> WifiP2pConfig.GROUP_OWNER_BAND_AUTO
+                staFrequencyMhz in 2400..2500 -> WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
+                else -> WifiP2pConfig.GROUP_OWNER_BAND_AUTO
+            }
         }
 
         fun encodeUdpBeaconPayload(ticket: SyncPairingTicket): ByteArray =

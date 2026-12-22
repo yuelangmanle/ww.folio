@@ -31,9 +31,11 @@ enum class OemIslandBrand(
     OPPO_COLOROS("OPPO / 一加 / 真我", "ColorOS 流体云", "OPPO 流体云"),
     VIVO_ORIGINOS("vivo / iQOO", "OriginOS 原子岛", "vivo 原子岛"),
     HONOR_MAGICOS("荣耀", "MagicOS 灵动胶囊", "荣耀灵动胶囊"),
+    HUAWEI_HARMONY("华为", "HarmonyOS 实况窗", "华为实况窗"),
     MEIZU_FLYME("魅族", "Flyme 实况胶囊", "魅族实况胶囊"),
+    SAMSUNG_ONEUI("三星", "One UI Now Bar", "三星实况胶囊"),
     ANDROID_16_GENERIC("Android 16", "系统实况胶囊", "Android 16 实况"),
-    UNIVERSAL_OVERLAY("通用安卓", "拾光挖孔灵动岛", "通用灵动岛")
+    UNIVERSAL_OVERLAY("通用安卓", "拾光悬浮实况胶囊", "通用实况胶囊")
 }
 
 data class OemIslandCapability(
@@ -75,8 +77,12 @@ object OemLiveIslandAdapter {
                 OemIslandBrand.VIVO_ORIGINOS
             listOf("honor", "magicos", "hihonor").any { combined.contains(it) } ->
                 OemIslandBrand.HONOR_MAGICOS
+            listOf("huawei", "harmony", "emui").any { combined.contains(it) } ->
+                OemIslandBrand.HUAWEI_HARMONY
             listOf("meizu", "flyme", "xingji").any { combined.contains(it) } ->
                 OemIslandBrand.MEIZU_FLYME
+            listOf("samsung", "oneui").any { combined.contains(it) } ->
+                OemIslandBrand.SAMSUNG_ONEUI
             sdkInt >= 36 ->
                 OemIslandBrand.ANDROID_16_GENERIC
             else ->
@@ -162,6 +168,16 @@ object OemLiveIslandAdapter {
                 protocolSummary = "已适配荣耀 MagicOS 8/9 灵动胶囊 / 实况窗协议（notification.live.* / com.hihonor.liveview.*）与 Android 16 实况更新。",
                 setupHint = "请在「设置 → 通知和状态栏 → 灵动胶囊」确认已允许文文拾光；点击或主动补记时同步展开拾光交互岛。"
             )
+            OemIslandBrand.HUAWEI_HARMONY -> OemIslandCapability(
+                brand = brand,
+                romVersionHint = romLabel,
+                supportsAndroid16LiveUpdates = supportsAndroid16LiveUpdates,
+                canPostPromotedUpdates = canPostPromotedUpdates,
+                hasNativeSystemProtocol = true,
+                badgeLabel = "HarmonyOS 实况窗适配",
+                protocolSummary = "已适配华为 HarmonyOS 4/4.2/EMUI 实况窗协议（hw_live_view / com.huawei.liveview.*）与状态栏胶囊联动。",
+                setupHint = "请在「设置 → 通知和状态栏 → 实况窗」确认允许文文拾光；若未开放个人应用白名单则自动由拾光交互胶囊无缝承接。"
+            )
             OemIslandBrand.MEIZU_FLYME -> OemIslandCapability(
                 brand = brand,
                 romVersionHint = romLabel,
@@ -171,6 +187,16 @@ object OemLiveIslandAdapter {
                 badgeLabel = "Flyme 实况胶囊适配",
                 protocolSummary = "已适配魅族 Flyme 10/11/AIOS 实况通知协议（is_live / flyme.notification.live.* / ticker 胶囊）与 Android 16 实况更新。",
                 setupHint = "请在「设置 → 通知和状态栏 → 实况通知」允许文文拾光展示实况胶囊，并保持通知权限开启。"
+            )
+            OemIslandBrand.SAMSUNG_ONEUI -> OemIslandCapability(
+                brand = brand,
+                romVersionHint = romLabel,
+                supportsAndroid16LiveUpdates = supportsAndroid16LiveUpdates,
+                canPostPromotedUpdates = canPostPromotedUpdates,
+                hasNativeSystemProtocol = true,
+                badgeLabel = if (canPostPromotedUpdates) "One UI Now Bar 已就绪" else "One UI Now Bar 适配",
+                protocolSummary = "已适配三星 One UI 7/8 Now Bar 实时活动（sem_ongoing_activity + Android 16 Live Updates）与拾光交互胶囊。",
+                setupHint = "请在「设置 → 锁定屏幕和息屏显示 → Now Bar / 实时通知」中开启文文拾光实时更新。"
             )
             OemIslandBrand.ANDROID_16_GENERIC -> OemIslandCapability(
                 brand = brand,
@@ -260,6 +286,18 @@ object OemLiveIslandAdapter {
                     map["notification.live.progress"] = progressPercent.coerceIn(0, 100)
                 }
             }
+            OemIslandBrand.HUAWEI_HARMONY -> {
+                map["hw_live_view"] = !isEnding
+                map["com.huawei.liveview.operation"] = operation.coerceIn(OP_CREATE, OP_END)
+                map["com.huawei.liveview.title"] = cleanTitle
+                map["com.huawei.liveview.content"] = cleanSub.ifBlank { cleanTitle }
+                map["com.huawei.liveview.capsuleTitle"] = cleanChip
+                map["com.huawei.liveview.capsuleBgColor"] = accentColorInt
+                map["com.huawei.liveview.keepNotificationAfterEnd"] = false
+                if (progressPercent != null) {
+                    map["com.huawei.liveview.progress"] = progressPercent.coerceIn(0, 100)
+                }
+            }
             OemIslandBrand.MEIZU_FLYME -> {
                 map["is_live"] = !isEnding
                 map["flyme.notification.live.type"] = 1
@@ -270,6 +308,16 @@ object OemLiveIslandAdapter {
                 map["notification_live_capsule_content_color"] = 0xFFFFFFFF.toInt()
                 if (progressPercent != null) {
                     map["flyme.notification.live.progress"] = progressPercent.coerceIn(0, 100)
+                }
+            }
+            OemIslandBrand.SAMSUNG_ONEUI -> {
+                map["android.ongoingActivityNoti.style"] = 1
+                map["android.ongoingActivityNoti.primaryInfo"] = cleanTitle
+                map["android.ongoingActivityNoti.secondaryInfo"] = cleanSub.ifBlank { cleanTitle }
+                map["android.ongoingActivityNoti.chipExpandedText"] = cleanChip
+                map["android.ongoingActivityNoti.chipBgColor"] = accentColorInt
+                if (progressPercent != null) {
+                    map["android.ongoingActivityNoti.progress"] = progressPercent.coerceIn(0, 100)
                 }
             }
             OemIslandBrand.XIAOMI_HYPEROS,
@@ -347,6 +395,15 @@ object OemLiveIslandAdapter {
                         putInt("textColor", Color.WHITE)
                     })
                 }
+                OemIslandBrand.HUAWEI_HARMONY -> {
+                    putBundle("hw_live_view_capsule", Bundle().apply {
+                        putBoolean("enabled", operation != OP_END)
+                        putString("title", cleanChip)
+                        putString("content", cleanTitle)
+                        putInt("bgColor", accentInt)
+                        putInt("textColor", Color.WHITE)
+                    })
+                }
                 OemIslandBrand.MEIZU_FLYME -> {
                     putBundle("flyme.notification.live", Bundle().apply {
                         putBoolean("is_live", operation != OP_END)
@@ -355,6 +412,13 @@ object OemLiveIslandAdapter {
                         putString("content", cleanTitle)
                         putInt("bg_color", accentInt)
                         putInt("content_color", Color.WHITE)
+                    })
+                }
+                OemIslandBrand.SAMSUNG_ONEUI -> {
+                    putBundle("sem_ongoing_activity", Bundle().apply {
+                        putString("title", cleanTitle)
+                        putString("chipText", cleanChip)
+                        putInt("bgColor", accentInt)
                     })
                 }
                 else -> Unit
@@ -389,9 +453,19 @@ object OemLiveIslandAdapter {
                 val ver = getSystemProperty("ro.build.version.magic")
                 if (ver.isNotBlank()) "MagicOS $ver" else "MagicOS 灵动胶囊"
             }
+            OemIslandBrand.HUAWEI_HARMONY -> {
+                val ver = getSystemProperty("hw_sc.build.platform.version").ifBlank {
+                    getSystemProperty("ro.build.version.emui")
+                }
+                if (ver.isNotBlank()) "HarmonyOS $ver" else "HarmonyOS 实况窗"
+            }
             OemIslandBrand.MEIZU_FLYME -> {
                 val ver = getSystemProperty("ro.build.display.id")
                 if (ver.contains("Flyme", ignoreCase = true)) ver.take(24) else "Flyme 实况胶囊"
+            }
+            OemIslandBrand.SAMSUNG_ONEUI -> {
+                val ver = getSystemProperty("ro.build.version.oneui")
+                if (ver.isNotBlank()) "One UI $ver" else "One UI Now Bar"
             }
             OemIslandBrand.XIAOMI_HYPEROS -> {
                 val ver = getSystemProperty("ro.mi.os.version.name")

@@ -14,7 +14,17 @@ data class PhotoResolutionTier(
     val height: Int,
     val megaPixels: Int,
     val usesMaximumResolutionMode: Boolean = false,
-    val isNative25Mp: Boolean = false
+    val isNative25Mp: Boolean = false,
+    val cameraId: String = "",
+    val isHardwareNative: Boolean = true,
+    val detailHint: String = ""
+)
+
+data class CameraResolutionCandidate(
+    val width: Int,
+    val height: Int,
+    val usesMaximumResolutionMode: Boolean = false,
+    val cameraId: String = ""
 )
 
 /**
@@ -22,7 +32,7 @@ data class PhotoResolutionTier(
  * - Converts real Camera2 physical focal length + active sensor width into true 35mm equivalent focal length.
  * - Derives realistic optical lens presets strictly within the hardware's [minZoom, maxZoom].
  * - Adaptively selects hardware-supported JPEG resolution tiers (12MP / 25MP / 50MP / 1亿 / 2亿像素)
- *   from standard, high-resolution, and API 31+ MAXIMUM_RESOLUTION Camera2 stream maps.
+ *   from standard, high-resolution, and API 31+ MAXIMUM_RESOLUTION Camera2 stream maps across all physical lenses.
  * - Maps logarithmic zoom wheel fractions so 0.6x..1x feels just as precise as 1x..2x or 2x..5x.
  * - Selects exact locked hardware FPS ranges for rock-solid stable video frame rates.
  */
@@ -76,6 +86,15 @@ object CameraOpticsMath {
         return stops.distinctBy { (it * 10f).roundToInt() }.sorted()
     }
 
+    fun formatMpLabel(mp: Int): String = when {
+        mp in 23..26 -> "25MP"
+        mp in 47..53 -> "50MP"
+        mp in 60..67 -> "64MP"
+        mp in 96..115 -> "1亿"
+        mp in 185..215 -> "2亿"
+        else -> "${mp}MP"
+    }
+
     /**
      * Adaptively derives clean photo megapixel tiers (standard ~12MP, native 25MP, 50MP/64MP,
      * 108MP/1亿, 200MP/2亿) from Camera2 standard, high-resolution, and API 31+ max-resolution JPEG maps.
@@ -85,27 +104,61 @@ object CameraOpticsMath {
         maxResJpegSizes: List<Pair<Int, Int>> = emptyList(),
         preferAspect43: Boolean = true
     ): List<PhotoResolutionTier> {
+        val candidates = standardJpegSizes.map { (w, h) ->
+            CameraResolutionCandidate(w, h, usesMaximumResolutionMode = false)
+        } + maxResJpegSizes.map { (w, h) ->
+            CameraResolutionCandidate(w, h, usesMaximumResolutionMode = true)
+        }
+        return selectAdaptivePhotoTiers(
+            candidates = candidates,
+            sensorNativeMaxMp = 0,
+            preferAspect43 = preferAspect43,
+            includeOemBridgeTiers = false
+        )
+    }
+
+    /**
+     * Multi-camera + OEM-HAL-aware resolution tier builder:
+     * 1. Collects all hardware-native JPEG / Ultra-HDR JPEG_R resolutions across logical & physical cameras
+     *    (preserving the exact `cameraId` and `MAXIMUM_RESOLUTION` flag for Qualcomm/Xiaomi/Samsung HALs).
+     * 2. When [includeOemBridgeTiers] is true and the OEM ROM restricts third-party Camera2 JPEG streams
+     *    below the detected physical sensor capacity (e.g., Xiaomi 15 Ultra HyperOS locking 3rd-party Camera2
+     *    to 12MP despite 50MP LYT-900 / 200MP HP9 sensors), appends transparent OEM-bridge high-pixel tiers
+     *    so the user can switch tiers cleanly with instant visual feedback + 1-tap native camera handoff.
+     */
+    fun selectAdaptivePhotoTiers(
+        candidates: List<CameraResolutionCandidate>,
+        sensorNativeMaxMp: Int = 0,
+        preferAspect43: Boolean = true,
+        includeOemBridgeTiers: Boolean = true
+    ): List<PhotoResolutionTier> {
         val targetAspect = if (preferAspect43) (4.0 / 3.0) else (16.0 / 9.0)
 
-        data class RawCandidate(val w: Int, val h: Int, val mp: Double, val isMaxRes: Boolean)
+        data class RawCandidate(
+            val w: Int,
+            val h: Int,
+            val mp: Double,
+            val isMaxRes: Boolean,
+            val cameraId: String
+        )
 
-        fun collectMatching(sizes: List<Pair<Int, Int>>, isMaxRes: Boolean): List<RawCandidate> {
-            return sizes.mapNotNull { (w, h) ->
-                if (w < 1200 || h < 900) return@mapNotNull null
-                val longSide = max(w, h).toDouble()
-                val shortSide = min(w, h).toDouble()
-                val ratio = longSide / shortSide
-                if (abs(ratio - targetAspect) > 0.16) return@mapNotNull null
-                val mp = (w.toLong() * h.toLong()) / 1_000_000.0
-                RawCandidate(w, h, mp, isMaxRes)
-            }
+        val merged = candidates.mapNotNull { c ->
+            if (c.width < 1200 || c.height < 900) return@mapNotNull null
+            val longSide = max(c.width, c.height).toDouble()
+            val shortSide = min(c.width, c.height).toDouble()
+            val ratio = longSide / shortSide
+            if (abs(ratio - targetAspect) > 0.16) return@mapNotNull null
+            val mp = (c.width.toLong() * c.height.toLong()) / 1_000_000.0
+            RawCandidate(c.width, c.height, mp, c.usesMaximumResolutionMode, c.cameraId)
         }
-
-        // Prefer standard stream flag if exact same resolution exists in both standard and max-res maps
-        val merged = (collectMatching(standardJpegSizes, false) + collectMatching(maxResJpegSizes, true))
             .groupBy { "${it.w}x${it.h}" }
             .values
-            .map { group -> group.firstOrNull { !it.isMaxRes } ?: group.first() }
+            .map { group ->
+                // Prefer standard stream over max-res when exact size matches, and primary logical camera first
+                group.firstOrNull { !it.isMaxRes && it.cameraId.isBlank() }
+                    ?: group.firstOrNull { !it.isMaxRes }
+                    ?: group.first()
+            }
             .sortedBy { it.mp }
 
         if (merged.isEmpty()) {
@@ -114,23 +167,15 @@ object CameraOpticsMath {
                     label = "原画",
                     width = 4000,
                     height = if (preferAspect43) 3000 else 2250,
-                    megaPixels = if (preferAspect43) 12 else 9
+                    megaPixels = if (preferAspect43) 12 else 9,
+                    detailHint = "默认全幅均衡画质"
                 )
             )
         }
 
-        fun formatMpLabel(mp: Int): String = when {
-            mp in 24..26 -> "25MP"
-            mp in 47..53 -> "50MP"
-            mp in 60..67 -> "64MP"
-            mp in 96..115 -> "1亿"
-            mp in 185..215 -> "2亿"
-            else -> "${mp}MP"
-        }
-
         val tiers = mutableListOf<PhotoResolutionTier>()
 
-        // 1. Standard ~12MP bucket (7.5..17MP, closest to 12.2MP)
+        // 1. Standard ~12MP bucket (7.5..17.5MP, closest to 12.2MP)
         val std = merged.filter { it.mp in 7.5..17.5 }
             .minByOrNull { abs(it.mp - 12.2) }
             ?: merged.first()
@@ -141,10 +186,13 @@ object CameraOpticsMath {
             height = std.h,
             megaPixels = stdMp,
             usesMaximumResolutionMode = std.isMaxRes,
-            isNative25Mp = stdMp in 24..26
+            isNative25Mp = stdMp in 23..26,
+            cameraId = std.cameraId,
+            isHardwareNative = true,
+            detailHint = "四合一像素融合 · 暗光/HDR/对焦最均衡"
         )
 
-        // 2. Native 25MP bucket (20..30MP — e.g. 5760x4320, 5792x4344, 5632x4224)
+        // 2. Native 25MP bucket (20..30.5MP — e.g. 5760x4320, 5792x4344, 5632x4224)
         val native25 = merged.filter { it.mp in 20.0..30.5 }
             .minByOrNull { abs(it.mp - 25.0) }
         if (native25 != null && tiers.none { it.width == native25.w && it.height == native25.h }) {
@@ -155,7 +203,10 @@ object CameraOpticsMath {
                 height = native25.h,
                 megaPixels = mp25,
                 usesMaximumResolutionMode = native25.isMaxRes,
-                isNative25Mp = true
+                isNative25Mp = true,
+                cameraId = native25.cameraId,
+                isHardwareNative = true,
+                detailHint = "原生高解析直出 · 细节与动态范围兼得"
             )
         }
 
@@ -170,7 +221,10 @@ object CameraOpticsMath {
                 height = high50.h,
                 megaPixels = mp50,
                 usesMaximumResolutionMode = high50.isMaxRes,
-                isNative25Mp = false
+                isNative25Mp = false,
+                cameraId = high50.cameraId,
+                isHardwareNative = true,
+                detailHint = if (high50.isMaxRes) "传感器最大像素模式直出 · 自动关闭 ZSL" else "原生大底高像素直出"
             )
         }
 
@@ -185,7 +239,10 @@ object CameraOpticsMath {
                 height = ultra100.h,
                 megaPixels = mp100,
                 usesMaximumResolutionMode = ultra100.isMaxRes,
-                isNative25Mp = false
+                isNative25Mp = false,
+                cameraId = ultra100.cameraId,
+                isHardwareNative = true,
+                detailHint = "一亿像素超清直出 · 适合风光与精细裁切"
             )
         }
 
@@ -200,11 +257,14 @@ object CameraOpticsMath {
                 height = ultra200.h,
                 megaPixels = mp200,
                 usesMaximumResolutionMode = ultra200.isMaxRes,
-                isNative25Mp = false
+                isNative25Mp = false,
+                cameraId = ultra200.cameraId,
+                isHardwareNative = true,
+                detailHint = "两亿像素极限解析直出 · 传感器全像素输出"
             )
         }
 
-        // 5. Ensure absolute highest available sensor resolution is always reachable if skipped by bucket gaps
+        // 5. Ensure absolute highest available hardware resolution is always reachable if skipped by bucket gaps
         val top = merged.last()
         val topMp = top.mp.roundToInt()
         if (tiers.none { it.width == top.w && it.height == top.h } && topMp >= (tiers.last().megaPixels + 6)) {
@@ -214,8 +274,41 @@ object CameraOpticsMath {
                 height = top.h,
                 megaPixels = topMp,
                 usesMaximumResolutionMode = top.isMaxRes,
-                isNative25Mp = topMp in 24..26
+                isNative25Mp = topMp in 23..26,
+                cameraId = top.cameraId,
+                isHardwareNative = true,
+                detailHint = "当前镜头最高原生直出"
             )
+        }
+
+        // 6. OEM HAL Lock Bridge (e.g., Xiaomi 15 Ultra / HyperOS restricts 3rd-party Camera2 JPEG to 12MP
+        //    even though hardware sensors are 50MP / 200MP): expose selectable high-res bridge tiers with
+        //    clear explanation & 1-tap system-camera launch so users never hit a silent dead-end button!
+        if (includeOemBridgeTiers) {
+            val maxHardwareMp = tiers.maxOfOrNull { it.megaPixels } ?: 12
+            val effectiveCeiling = max(sensorNativeMaxMp, 50)
+            if (maxHardwareMp < 22 && effectiveCeiling >= 48) {
+                tiers += PhotoResolutionTier(
+                    label = "50MP",
+                    width = if (preferAspect43) 8192 else 8192,
+                    height = if (preferAspect43) 6144 else 4608,
+                    megaPixels = 50,
+                    usesMaximumResolutionMode = true,
+                    isHardwareNative = false,
+                    detailHint = "系统限制第三方 Camera2 最高直出 ${maxHardwareMp}MP，切换此档将引导调用原相机满血 50MP"
+                )
+            }
+            if (maxHardwareMp < 150 && sensorNativeMaxMp >= 150) {
+                tiers += PhotoResolutionTier(
+                    label = "2亿",
+                    width = 16384,
+                    height = if (preferAspect43) 12288 else 9216,
+                    megaPixels = 200,
+                    usesMaximumResolutionMode = true,
+                    isHardwareNative = false,
+                    detailHint = "系统限制第三方 Camera2 直出 2 亿像素，点「原相机」可调用原生 2 亿超清并自动回传加密入库"
+                )
+            }
         }
 
         return tiers

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#06070A" />
+  <meta name="description" content="文文拾光 (ww.folio) — 隐私优先的本地智能记账与生活影像拾光舱。支持全品牌实况灵动岛自动记账、旗舰专业相机、端云混合 AI 财务顾问与 5GHz Wi-Fi Direct 零流量双机加密互传。" />
+  <meta property="og:title" content="文文拾光 · ww.folio — 每一笔收支，都是一帧拾光" />
+  <meta property="og:description" content="隐私优先的 Android 旗舰记账与生活拾光应用。开源透明、本地加密、无广告无追踪。" />
+  <meta property="og:image" content="./logo.png" />
+  <title>文文拾光 · ww.folio — 每一笔收支，都是一帧拾光</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="apple-touch-icon" href="./logo.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Ambient Liquid-Glass Aurora Backdrop -->
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="ambient-orb orb-gold"></div>
+    <div class="ambient-orb orb-cyan"></div>
+    <div class="ambient-orb orb-iris"></div>
+  </div>
+
+  <!-- Sticky Frosted Navigation Bar -->
+  <header class="nav-shell" id="top">
+    <nav class="nav-bar" aria-label="主导航">
+      <a class="brand-lockup" href="#top">
+        <img src="./logo.png" alt="文文拾光图标" class="brand-logo" width="32" height="32" />
+        <span class="brand-text">
+          <strong>文文拾光</strong>
+          <span class="brand-sub">ww.folio</span>
+        </span>
+      </a>
+
+      <div class="nav-links" role="menubar">
+        <a href="#features" role="menuitem">核心体验</a>
+        <a href="#intelligence" role="menuitem">端云双擎 AI</a>
+        <a href="#sync" role="menuitem">双机互传</a>
+        <a href="#changelog" role="menuitem">更新日志</a>
+        <a href="https://github.com/yuelangmanle/ww.folio" target="_blank" rel="noopener noreferrer" role="menuitem">GitHub</a>
+      </div>
+
+      <div class="nav-actions">
+        <a class="btn-pill-sm" id="nav-download-btn" href="https://github.com/yuelangmanle/ww.folio/releases/latest" target="_blank" rel="noopener noreferrer">
+          <span>下载</span>
+          <span id="nav-version-badge">v6.2.0</span>
+        </a>
+        <button class="nav-menu-btn" id="mobile-menu-toggle" type="button" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Mobile Responsive Glass Drawer -->
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <a href="#features" class="drawer-link">核心体验</a>
+      <a href="#intelligence" class="drawer-link">端云双擎 AI</a>
+      <a href="#sync" class="drawer-link">双机加密互传</a>
+      <a href="#changelog" class="drawer-link">实时更新日志</a>
+      <a href="https://github.com/yuelangmanle/ww.folio" target="_blank" rel="noopener noreferrer" class="drawer-link">GitHub 开源仓库 ↗</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero-section">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <div class="release-pill" id="hero-release-pill">
+            <span class="pulse-dot"></span>
+            <span id="hero-release-label">最新正式版 v6.2.0 · Android 开源构建</span>
+          </div>
+
+          <h1 class="hero-title">
+            每一笔收支，<br />
+            都是一帧<span class="text-gold-gradient">拾光</span>。
+          </h1>
+
+          <p class="hero-lead">
+            专为现代 Android 旗舰打造的隐私优先个人财务与生活影像舱。
+            全品牌实况灵动岛无感记账、Ultra HDR 原生专业相机、端侧与多模型云端 AI 顾问、
+            5GHz Wi-Fi Direct 零流量端到端加密双机互传——所有数据 100% 留在你的设备。
+          </p>
+
+          <div class="hero-cta-row">
+            <a class="btn-primary-gold" id="hero-download-btn" href="https://github.com/yuelangmanle/ww.folio/releases/latest" target="_blank" rel="noopener noreferrer">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="hero-download-text">下载最新版 APK (v6.2.0)</span>
+            </a>
+
+            <a class="btn-glass-secondary" href="#changelog">
+              <span>查看实时更新日志</span>
+            </a>
+          </div>
+
+          <div class="hero-meta" id="hero-release-meta">
+            <span id="meta-size">APK 自动直连 GitHub Releases</span>
+            <span class="meta-sep">·</span>
+            <span id="meta-date">Android 8.0+ 全适配</span>
+            <span class="meta-sep">·</span>
+            <a id="meta-sha-link" href="https://github.com/yuelangmanle/ww.folio/releases/latest" target="_blank" rel="noopener noreferrer">SHA-256 校验 ↗</a>
+          </div>
+        </div>
+
+        <!-- Sculptural Flagship Phone Showcase -->
+        <div class="hero-visual reveal reveal-delay-1" aria-label="文文拾光界面预览">
+          <div class="phone-frame glass-sheen">
+            <div class="phone-notch">
+              <div class="island-live-chip">
+                <span class="island-orb"></span>
+                <span>拾光自动记账 · -¥38.00 咖啡</span>
+              </div>
+            </div>
+
+            <div class="phone-screen">
+              <div class="mock-header">
+                <div>
+                  <span class="mock-kicker">本月净资产与结余</span>
+                  <div class="mock-balance">¥128,460.80</div>
+                </div>
+                <span class="mock-badge">120Hz · HDR</span>
+              </div>
+
+              <div class="mock-metric-row">
+                <div class="mock-metric-card">
+                  <span class="mock-label">本月支出</span>
+                  <strong class="mock-val expense">¥4,218.50</strong>
+                </div>
+                <div class="mock-metric-card">
+                  <span class="mock-label">本月收入</span>
+                  <strong class="mock-val income">¥18,650.00</strong>
+                </div>
+              </div>
+
+              <div class="mock-story-card">
+                <div class="mock-story-top">
+                  <span class="story-tag">生活拾光 · LIVE 实况</span>
+                  <span class="story-amt">-¥168.00</span>
+                </div>
+                <div class="story-title">秋日晚风与手冲咖啡馆</div>
+                <div class="story-sub">已附 50MP Ultra HDR 照片与 12 秒环境录音 · 加密舱安全隔离</div>
+              </div>
+
+              <div class="mock-list">
+                <div class="mock-tx">
+                  <span class="tx-dot gold"></span>
+                  <div class="tx-body">
+                    <strong>山姆会员商店</strong>
+                    <span>微信支付 · 自动灵动岛入账</span>
+                  </div>
+                  <strong class="tx-num">-¥329.40</strong>
+                </div>
+                <div class="mock-tx">
+                  <span class="tx-dot cyan"></span>
+                  <div class="tx-body">
+                    <strong>双机高速同步完成</strong>
+                    <span>5GHz Wi-Fi Direct · AES-256-GCM</span>
+                  </div>
+                  <strong class="tx-num ok">52 MB/s</strong>
+                </div>
+              </div>
+
+              <div class="mock-dock">
+                <span class="dock-active">明细</span>
+                <span>统计</span>
+                <span>AI 顾问</span>
+                <span>存钱</span>
+                <span>我的</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Key Stats Ribbon -->
+      <div class="container stats-strip reveal">
+        <div class="stat-item">
+          <div class="stat-num">100%</div>
+          <div class="stat-label">本地加密优先 · 零服务器上传</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-num">7+ OEM</div>
+          <div class="stat-label">小米 / OPPO / vivo / 荣耀 / 华为 / 魅族 / 三星实况适配</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-num">AES-256</div>
+          <div class="stat-label">GCM 端到端加密双机互传与独立记忆舱</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-num">120Hz</div>
+          <div class="stat-label">旗舰高刷光学液态玻璃动效</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bento Grid Features -->
+    <section class="section-block" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">CRAFTED FOR ANDROID FLAGSHIPS</span>
+          <h2 class="section-title">为真实生活打磨的<span class="text-gold-gradient">每一处细节</span>。</h2>
+          <p class="section-sub">不止于冰冷的数字表格，将高频记账效率、旗舰影像质感与绝对隐私保护融为一体。</p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Card 1: Wide -->
+          <article class="bento-card bento-wide glass-sheen reveal">
+            <div class="bento-tag">全品牌实况胶囊 × 液态玻璃涟漪</div>
+            <h3>跨应用 0 秒无感记账与主动识屏补记</h3>
+            <p>
+              收款通知自动解析，或在任意支付账单页通过侧边热区 / 通知栏磁贴一键触发识屏补记：
+              全屏通透液态玻璃光环涟漪掠过屏幕，同时原生对接小米澎湃超级岛、ColorOS 流体云、OriginOS 原子岛、
+              MagicOS 灵动胶囊、HarmonyOS 实况窗、Flyme 实况与三星 Now Bar。
+            </p>
+            <div class="chip-cloud">
+              <span>澎湃超级岛</span>
+              <span>ColorOS 流体云</span>
+              <span>OriginOS 原子岛</span>
+              <span>HarmonyOS 实况窗</span>
+              <span>MagicOS 灵动胶囊</span>
+              <span>One UI Now Bar</span>
+            </div>
+          </article>
+
+          <!-- Card 2 -->
+          <article class="bento-card glass-sheen reveal reveal-delay-1">
+            <div class="bento-tag">PRO CAMERA STUDIO</div>
+            <h3>原生专业相机与独立加密记忆舱</h3>
+            <p>
+              为每笔消费记录 Ultra HDR 照片、实况动态照片、60fps 视频与语音随笔。
+              支持 12MP → 25MP → 50MP → 2亿自适应高像素切换与智能提示，内置 <code>.nomedia</code> 加密舱与可撤回无损画质压缩。
+            </p>
+          </article>
+
+          <!-- Card 3 -->
+          <article class="bento-card glass-sheen reveal">
+            <div class="bento-tag">3D ANALYTICS & WIDGETS</div>
+            <h3>3D 交互统计、桌面小组件与月报导出</h3>
+            <p>
+              支持按月/按年时间维度的消费趋势折线图与 3D 立体柱状图、多币种账户余额校准、
+              桌面快记/预算小组件、精致月度海报与高清晰图文 PDF 账单导出。
+            </p>
+          </article>
+
+          <!-- Card 4: Wide -->
+          <article class="bento-card bento-wide glass-sheen reveal reveal-delay-1" id="intelligence">
+            <div class="bento-tag">HYBRID AI ENGINE</div>
+            <h3>端侧离线大模型 × 云端多模型轮询池</h3>
+            <p>
+              自由选择本地离线 LiteRT-LM 模型、ML Kit 离线 OCR 或自定义 OpenAI 兼容云端 API。
+              云端多模型池支持故障自动顺延、按权重连用次数轮询、空闲自动归位首位，并在识图场景自动跳过纯文本模型——
+              财务顾问、快记解析、票据识图与跨应用补记全场景统一调度。
+            </p>
+            <div class="chip-cloud">
+              <span>本地离线隐私引擎</span>
+              <span>全局共享轮询池</span>
+              <span>空闲自动归位</span>
+              <span>多模态自动过滤</span>
+              <span>429 限流无感顺延</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual-Phone Sync Showcase -->
+    <section class="section-block sync-section" id="sync">
+      <div class="container">
+        <div class="sync-panel glass-sheen reveal">
+          <div class="sync-copy">
+            <span class="eyebrow">ZERO-CLOUD ENCRYPTED SYNC</span>
+            <h2 class="section-title">双机近场高速互传，<br /><span class="text-gold-gradient">不经过任何第三方服务器</span>。</h2>
+            <p>
+              换机或双持同步无需上传云盘。文文拾光采用 <strong>ECDH P-256 临时密钥协商 + 4 位安全核对码 + AES-256-GCM</strong>
+              端到端加密，支持 <strong>5GHz Wi-Fi Direct（SCC 单信道并发）</strong>、局域网 Wi-Fi 与蓝牙 BLE L2CAP 三通道无缝接力。
+              512KB 高速流式分片让海量照片、实况与视频也能在数秒内完成增量去重同步。
+            </p>
+            <div class="sync-pills">
+              <div class="sync-pill">
+                <strong>5GHz SCC 并发</strong>
+                <span>一机连路由器、一机仅开 Wi-Fi 也能稳定直连</span>
+              </div>
+              <div class="sync-pill">
+                <strong>512KB 高速流控</strong>
+                <span>256KB 缓冲 + 512KB TCP 窗口，影音同步提速数倍</span>
+              </div>
+              <div class="sync-pill">
+                <strong>智能增量去重</strong>
+                <span>账单、账户、随笔与加密舱媒体毫秒级合并</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live GitHub Changelog Section -->
+    <section class="section-block" id="changelog">
+      <div class="container">
+        <div class="section-head changelog-head reveal">
+          <div>
+            <span class="eyebrow">LIVE FROM GITHUB RELEASES</span>
+            <h2 class="section-title">版本演进与<span class="text-gold-gradient">实时更新日志</span></h2>
+            <p class="section-sub" id="changelog-sync-status">
+              与 GitHub Releases 实时同步，每次发版自动更新最新安装包与改动说明。
+            </p>
+          </div>
+          <a class="btn-glass-secondary" href="https://github.com/yuelangmanle/ww.folio/releases" target="_blank" rel="noopener noreferrer">
+            全部历史版本 ↗
+          </a>
+        </div>
+
+        <div class="changelog-timeline" id="changelog-list" aria-live="polite">
+          <!-- Populated dynamically by app.js from GitHub API + releases-fallback.json -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Trust CTA -->
+    <section class="section-block cta-section">
+      <div class="container">
+        <div class="cta-card glass-sheen reveal">
+          <img src="./logo.png" alt="文文拾光" class="cta-logo" width="64" height="64" />
+          <h2>准备好开启你的隐私拾光账本了吗？</h2>
+          <p>完全开源透明 · 无广告 · 无埋点追踪 · 你的财务与回忆只属于你自己。</p>
+          <div class="hero-cta-row center">
+            <a class="btn-primary-gold" id="footer-download-btn" href="https://github.com/yuelangmanle/ww.folio/releases/latest" target="_blank" rel="noopener noreferrer">
+              <span id="footer-download-text">立即免费下载最新版 APK</span>
+            </a>
+            <a class="btn-glass-secondary" href="https://github.com/yuelangmanle/ww.folio" target="_blank" rel="noopener noreferrer">
+              在 GitHub 上 Star 支持 ★
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./logo.png" alt="" width="24" height="24" />
+        <span>文文拾光 · ww.folio</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/yuelangmanle/ww.folio" target="_blank" rel="noopener noreferrer">源代码</a>
+        <a href="https://github.com/yuelangmanle/ww.folio/releases" target="_blank" rel="noopener noreferrer">发行版下载</a>
+        <a href="https://github.com/yuelangmanle/ww.folio/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+      </div>
+      <p class="footer-copy">Local-First · Open Source · Crafted with Precision</p>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -126,6 +126,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.media.CameraOpticsMath
+import com.example.media.CameraResolutionCandidate
 import com.example.media.MotionPhotoMuxer
 import com.example.media.PhotoResolutionTier
 import com.example.ui.theme.LocalLumaColors
@@ -164,6 +165,13 @@ private enum class VideoHdrOption(val label: String, val dynamicRange: DynamicRa
     HLG("HLG HDR", DynamicRange.HLG_10_BIT),
     HDR10("HDR10", DynamicRange.HDR10_10_BIT)
 }
+
+private data class CameraHudToastState(
+    val title: String,
+    val subtitle: String = "",
+    val isWarning: Boolean = false,
+    val showSystemCameraAction: Boolean = false
+)
 
 private tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is Activity -> this
@@ -217,15 +225,26 @@ fun LumaCameraStudioDialog(
     val activePhotoTier = photoResTiers.getOrNull(selectedPhotoResIdx)
 
     // In-camera floating glass toast (NEVER hidden behind the Dialog window!)
-    var cameraHudToast by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var cameraHudToast by remember { mutableStateOf<CameraHudToastState?>(null) }
     var cameraHudToastSeq by remember { mutableLongStateOf(0L) }
-    fun showCameraToast(msg: String, isWarning: Boolean = false) {
-        cameraHudToast = msg to isWarning
+    fun showCameraToast(
+        title: String,
+        isWarning: Boolean = false,
+        subtitle: String = "",
+        showSystemCameraAction: Boolean = false
+    ) {
+        cameraHudToast = CameraHudToastState(
+            title = title,
+            subtitle = subtitle,
+            isWarning = isWarning,
+            showSystemCameraAction = showSystemCameraAction
+        )
         cameraHudToastSeq = System.currentTimeMillis()
     }
     LaunchedEffect(cameraHudToastSeq) {
-        if (cameraHudToast != null) {
-            delay(2600L)
+        val current = cameraHudToast
+        if (current != null) {
+            delay(if (current.showSystemCameraAction) 4800L else 2800L)
             cameraHudToast = null
         }
     }
@@ -368,65 +387,106 @@ fun LumaCameraStudioDialog(
                 if (activeArray != null) {
                     sensorNativeMaxMp = ((activeArray.width.toLong() * activeArray.height.toLong()) / 1_000_000.0).roundToInt()
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE_MAXIMUM_RESOLUTION)?.let { maxRect ->
+                        val maxMp = ((maxRect.width().toLong() * maxRect.height().toLong()) / 1_000_000.0).roundToInt()
+                        if (maxMp > sensorNativeMaxMp) sensorNativeMaxMp = maxMp
+                    }
+                }
 
                 if (mode != ProCameraMode.VIDEO) {
-                    val stdSizes = mutableListOf<Pair<Int, Int>>()
-                    val maxResSizes = mutableListOf<Pair<Int, Int>>()
+                    val allCandidates = mutableListOf<CameraResolutionCandidate>()
 
-                    fun harvestMap(map: android.hardware.camera2.params.StreamConfigurationMap?, target: MutableList<Pair<Int, Int>>) {
+                    fun harvestMap(
+                        map: android.hardware.camera2.params.StreamConfigurationMap?,
+                        isMaxRes: Boolean,
+                        camId: String
+                    ) {
                         if (map == null) return
-                        map.getOutputSizes(ImageFormat.JPEG)?.forEach { target.add(it.width to it.height) }
-                        map.getHighResolutionOutputSizes(ImageFormat.JPEG)?.forEach { target.add(it.width to it.height) }
+                        map.getOutputSizes(ImageFormat.JPEG)?.forEach {
+                            allCandidates.add(CameraResolutionCandidate(it.width, it.height, isMaxRes, camId))
+                        }
+                        map.getHighResolutionOutputSizes(ImageFormat.JPEG)?.forEach {
+                            allCandidates.add(CameraResolutionCandidate(it.width, it.height, isMaxRes, camId))
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                             runCatching {
-                                map.getOutputSizes(ImageFormat.JPEG_R)?.forEach { target.add(it.width to it.height) }
-                                map.getHighResolutionOutputSizes(ImageFormat.JPEG_R)?.forEach { target.add(it.width to it.height) }
-                            }
-                        }
-                    }
-
-                    harvestMap(c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP), stdSizes)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        harvestMap(
-                            c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION),
-                            maxResSizes
-                        )
-                    }
-
-                    // Also inspect physical sensor characteristics for multi-cam logical devices exposing higher native MP
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        runCatching {
-                            val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-                            val mainChars = cm?.getCameraCharacteristics(c2.cameraId)
-                            mainChars?.physicalCameraIds?.forEach { physId ->
-                                runCatching {
-                                    val pChars = cm.getCameraCharacteristics(physId)
-                                    val pArr = pChars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
-                                    if (pArr != null) {
-                                        val pMp = ((pArr.width.toLong() * pArr.height.toLong()) / 1_000_000.0).roundToInt()
-                                        if (pMp > sensorNativeMaxMp) sensorNativeMaxMp = pMp
-                                    }
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                        harvestMap(
-                                            pChars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION),
-                                            maxResSizes
-                                        )
-                                    }
+                                map.getOutputSizes(ImageFormat.JPEG_R)?.forEach {
+                                    allCandidates.add(CameraResolutionCandidate(it.width, it.height, isMaxRes, camId))
+                                }
+                                map.getHighResolutionOutputSizes(ImageFormat.JPEG_R)?.forEach {
+                                    allCandidates.add(CameraResolutionCandidate(it.width, it.height, isMaxRes, camId))
                                 }
                             }
                         }
                     }
 
-                    val tiers = CameraOpticsMath.selectPhotoResolutionTiers(
-                        standardJpegSizes = stdSizes,
-                        maxResJpegSizes = maxResSizes,
-                        preferAspect43 = photoAspect == PhotoAspectOption.RATIO_4_3
+                    // 1. Primary logical camera standard + max-res stream maps
+                    harvestMap(c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP), false, "")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        harvestMap(
+                            c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION),
+                            true,
+                            ""
+                        )
+                    }
+
+                    // 2. Probe ALL same-facing CameraManager IDs AND physical cameras (Xiaomi 15 Ultra / flagship multi-sensor)
+                    val targetFacing = if (useFrontCamera) {
+                        CameraCharacteristics.LENS_FACING_FRONT
+                    } else {
+                        CameraCharacteristics.LENS_FACING_BACK
+                    }
+                    runCatching {
+                        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                        val inspectedIds = LinkedHashSet<String>()
+                        cm?.cameraIdList?.forEach { id -> inspectedIds.add(id) }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            cm?.getCameraCharacteristics(c2.cameraId)?.physicalCameraIds?.forEach { pid ->
+                                inspectedIds.add(pid)
+                            }
+                        }
+                        inspectedIds.forEach { camId ->
+                            runCatching {
+                                val chars = cm?.getCameraCharacteristics(camId) ?: return@runCatching
+                                val facing = chars.get(CameraCharacteristics.LENS_FACING)
+                                if (facing != targetFacing) return@runCatching
+
+                                chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.let { pArr ->
+                                    val pMp = ((pArr.width.toLong() * pArr.height.toLong()) / 1_000_000.0).roundToInt()
+                                    if (pMp > sensorNativeMaxMp) sensorNativeMaxMp = pMp
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE_MAXIMUM_RESOLUTION)?.let { maxRect ->
+                                        val pMp = ((maxRect.width().toLong() * maxRect.height().toLong()) / 1_000_000.0).roundToInt()
+                                        if (pMp > sensorNativeMaxMp) sensorNativeMaxMp = pMp
+                                    }
+                                }
+                                val tagId = if (camId == c2.cameraId) "" else camId
+                                harvestMap(chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP), false, tagId)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    harvestMap(
+                                        chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION),
+                                        true,
+                                        tagId
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val tiers = CameraOpticsMath.selectAdaptivePhotoTiers(
+                        candidates = allCandidates,
+                        sensorNativeMaxMp = sensorNativeMaxMp,
+                        preferAspect43 = photoAspect == PhotoAspectOption.RATIO_4_3,
+                        includeOemBridgeTiers = !useFrontCamera
                     )
                     photoResTiers = tiers
                     if (selectedPhotoResIdx !in tiers.indices) {
-                        val defaultIdx = tiers.indexOfFirst { it.isNative25Mp }
+                        val defaultIdx = tiers.indexOfFirst { it.isHardwareNative && it.isNative25Mp }
                             .takeIf { it >= 0 }
-                            ?: tiers.lastIndex.coerceAtLeast(0)
+                            ?: tiers.indexOfFirst { it.isHardwareNative }.takeIf { it >= 0 }
+                            ?: 0
                         selectedPhotoResIdx = defaultIdx
                     }
                     resolvedTier = tiers.getOrNull(selectedPhotoResIdx)
@@ -443,13 +503,33 @@ fun LumaCameraStudioDialog(
             )
             .build()
 
+        val hardwareBindTier = resolvedTier?.takeIf { it.isHardwareNative }
+            ?: photoResTiers.lastOrNull { it.isHardwareNative }
+        val effectiveSelector = if (
+            mode == ProCameraMode.PHOTO &&
+            hardwareBindTier != null &&
+            hardwareBindTier.cameraId.isNotBlank() &&
+            provider.availableCameraInfos.any { runCatching { Camera2CameraInfo.from(it).cameraId == hardwareBindTier.cameraId }.getOrDefault(false) }
+        ) {
+            CameraSelector.Builder()
+                .addCameraFilter { infos ->
+                    val matched = infos.filter {
+                        runCatching { Camera2CameraInfo.from(it).cameraId == hardwareBindTier.cameraId }.getOrDefault(false)
+                    }
+                    matched.ifEmpty { infos }
+                }
+                .build()
+        } else {
+            selector
+        }
+
         val imageResSelector = ResolutionSelector.Builder()
             .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
             .setAspectRatioStrategy(
                 AspectRatioStrategy(photoAspect.ratio, AspectRatioStrategy.FALLBACK_RULE_AUTO)
             )
             .apply {
-                val tier = resolvedTier
+                val tier = hardwareBindTier
                 if (tier != null && tier.width >= 1200 && tier.height >= 900) {
                     setResolutionStrategy(
                         ResolutionStrategy(
@@ -506,12 +586,16 @@ fun LumaCameraStudioDialog(
                     ext.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CameraMetadata.CONTROL_SCENE_MODE_HDR)
                 }
                 if (allowMaxResMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    resolvedTier?.usesMaximumResolutionMode == true
+                    hardwareBindTier?.usesMaximumResolutionMode == true
                 ) {
                     ext.setCaptureRequestOption(
                         CaptureRequest.SENSOR_PIXEL_MODE,
                         CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION
                     )
+                    // Snapdragon 8 Elite / Xiaomi HALs silently downgrade max-res JPEG back to 12MP if ZSL is active
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        ext.setCaptureRequestOption(CaptureRequest.CONTROL_ENABLE_ZSL, false)
+                    }
                 }
             }
             return builder.build()
@@ -577,9 +661,9 @@ fun LumaCameraStudioDialog(
         when (mode) {
             ProCameraMode.PHOTO -> {
                 camera = runCatching {
-                    provider.bindToLifecycle(lifecycleOwner, selector, preview, imgCap)
+                    provider.bindToLifecycle(lifecycleOwner, effectiveSelector, preview, imgCap)
                 }.getOrNull() ?: runCatching {
-                    // Fallback 1: keep Ultra HDR, relax MAX_RES sensor pixel mode
+                    // Fallback 1: keep Ultra HDR, relax targeted cameraId / MAX_RES sensor pixel mode
                     provider.unbindAll()
                     val fallbackUltra = buildImageCapture(allowUltraHdr = true, allowMaxResMode = false)
                     boundImage = fallbackUltra
@@ -1035,7 +1119,7 @@ fun LumaCameraStudioDialog(
                             )
 
                             // Adaptive High-Pixel Output Selector Pill (12MP / 25MP / 50MP / 1亿 / 2亿)
-                            val tierLabel = activePhotoTier?.label ?: "25MP"
+                            val tierLabel = activePhotoTier?.label ?: "12MP"
                             StudioProChip(
                                 text = tierLabel,
                                 active = (activePhotoTier?.megaPixels ?: 0) >= 20,
@@ -1045,16 +1129,33 @@ fun LumaCameraStudioDialog(
                                     if (photoResTiers.size > 1) {
                                         selectedPhotoResIdx = (selectedPhotoResIdx + 1) % photoResTiers.size
                                         val next = photoResTiers[selectedPhotoResIdx]
-                                        showCameraToast("已切换至原生 ${next.label}（${next.width}×${next.height}）输出", false)
+                                        if (next.isHardwareNative) {
+                                            val modeTag = if (next.usesMaximumResolutionMode) "传感器最大分辨率模式" else "原生直出"
+                                            showCameraToast(
+                                                title = "已切换 ${next.label} 超清（${next.width}×${next.height}）",
+                                                subtitle = next.detailHint.ifBlank { modeTag },
+                                                isWarning = false
+                                            )
+                                        } else {
+                                            val maxHw = photoResTiers.filter { it.isHardwareNative }.maxOfOrNull { it.megaPixels } ?: 12
+                                            showCameraToast(
+                                                title = "${next.label} 满血像素模式（系统接口受限提示）",
+                                                subtitle = next.detailHint.ifBlank {
+                                                    "系统限制第三方 Camera2 最高直出 ${maxHw}MP，点右侧直达系统原相机拍 ${next.label} 并自动回传入库"
+                                                },
+                                                isWarning = true,
+                                                showSystemCameraAction = true
+                                            )
+                                        }
                                     } else {
                                         val cur = activePhotoTier
                                         if (cur != null) {
-                                            val sensorHint = if (sensorNativeMaxMp >= cur.megaPixels + 10) {
-                                                "系统限制第三方最高直出 ${cur.label}（${cur.width}×${cur.height}），点右上角「原相机」可用满血 ${sensorNativeMaxMp}MP"
-                                            } else {
-                                                "当前镜头最高原生直出 ${cur.label}（${cur.width}×${cur.height}），点右上角「原相机」可调用系统高像素"
-                                            }
-                                            showCameraToast(sensorHint, true)
+                                            showCameraToast(
+                                                title = "当前镜头最高原生直出 ${cur.label}（${cur.width}×${cur.height}）",
+                                                subtitle = "受系统第三方 Camera2 权限限制，如需 50MP/2亿满血像素可一键调取系统原相机",
+                                                isWarning = true,
+                                                showSystemCameraAction = true
+                                            )
                                         }
                                     }
                                 },
@@ -1255,35 +1356,76 @@ fun LumaCameraStudioDialog(
                     }
                 }
 
-                // In-Camera Floating HUD Toast Pill (always visible above viewfinder, never hidden behind Dialog)
+                // In-Camera Floating Obsidian Glass HUD Toast Card (with optional 1-tap OEM Native Camera bridge)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = cameraHudToast != null,
-                    enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.94f),
-                    exit = fadeOut(tween(180)),
+                    enter = fadeIn(tween(150)) + scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+                    ),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.95f),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 46.dp, start = 16.dp, end = 16.dp)
+                        .padding(top = 46.dp, start = 14.dp, end = 14.dp)
                 ) {
                     val toast = cameraHudToast
                     if (toast != null) {
-                        val (msg, isWarn) = toast
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.Black.copy(alpha = 0.82f))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xE80A0B0F))
                                 .border(
-                                    0.8.dp,
-                                    if (isWarn) luma.champagne.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.28f),
-                                    RoundedCornerShape(14.dp)
+                                    0.9.dp,
+                                    if (toast.isWarning) luma.champagne.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.28f),
+                                    RoundedCornerShape(16.dp)
                                 )
-                                .padding(horizontal = 13.dp, vertical = 8.dp)
+                                .padding(horizontal = 13.dp, vertical = 9.dp)
+                                .testTag("camera_studio_hud_toast"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isWarn) luma.champagne else Color.White,
-                                fontWeight = FontWeight.Medium
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = toast.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (toast.isWarning) luma.champagne else Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (toast.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = toast.subtitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        maxLines = 3
+                                    )
+                                }
+                            }
+                            if (toast.showSystemCameraAction && activeRecording == null && !isCapturing) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .background(luma.champagne)
+                                        .clickable {
+                                            cameraHudToast = null
+                                            onDismiss()
+                                            onFallbackSystemCamera(false)
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        .testTag("camera_toast_open_system_camera"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "原相机拍",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF121214),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }

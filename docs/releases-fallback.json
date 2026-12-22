@@ -1,0 +1,44 @@
+[
+  {
+    "tag_name": "v6.2.0",
+    "name": "文文拾光 v6.2.0 (Build 39) — 旗舰影像、5GHz 极速互传与全品牌实况岛",
+    "published_at": "2026-12-22T08:00:00Z",
+    "html_url": "https://github.com/yuelangmanle/ww.folio/releases/tag/v6.2.0",
+    "assets": [
+      {
+        "name": "ww.folio-v6.2.0.apk",
+        "size": 0,
+        "browser_download_url": "https://github.com/yuelangmanle/ww.folio/releases/latest"
+      }
+    ],
+    "body": "### 核心升级\n- 旗舰相机高像素全面升级：全镜头 Camera2 物理/逻辑探测、关闭 ZSL 保障最大分辨率模式，支持 12MP → 25MP → 50MP → 1亿 → 2亿自适应切换，并新增清晰 HUD 视觉反馈与小米等第三方 HAL 受限一键原相机直拍入口。\n- Wi-Fi Direct 并发与高速传输优化：智能探测 STA 路由器频段启用 SCC 自动并发，解决一机连路由器一机仅开 Wi-Fi 的直连冲突；新增 512KB TCP 窗口与 512KB 高速媒体分片，同步速度大幅跃升。\n- 跨应用识屏与液态玻璃涟漪动效：升级四层同心折射光环涟漪与底层屏幕通透映射，修复悬浮胶囊与小米超级岛冲突/不可点击问题，新增华为 HarmonyOS 实况窗与三星 One UI Now Bar 协议适配。\n- 云端多模型轮询池透明化与空闲归位：全场景云端 AI 共用同一调度池，新增空闲自动归位首位设置、手动归位按钮与下一位调用模型实时预览。\n- 全新 Apple 级响应式官网上线（GitHub Pages），与 GitHub Releases 实时联动更新下载与日志。"
+  },
+  {
+    "tag_name": "v6.1.0",
+    "name": "文文拾光 v6.1.0 (Build 38) — 120Hz 高刷、Ultra HDR 相机与图文月报",
+    "published_at": "2026-12-20T12:00:00Z",
+    "html_url": "https://github.com/yuelangmanle/ww.folio/releases/tag/v6.1.0",
+    "assets": [
+      {
+        "name": "ww.folio-v6.1.0.apk",
+        "size": 0,
+        "browser_download_url": "https://github.com/yuelangmanle/ww.folio/releases/tag/v6.1.0"
+      }
+    ],
+    "body": "### 核心升级\n- 修复 LTPO 自适应高刷屏幕锁 60Hz 问题，实现流畅 120Hz 滚动体验。\n- 专业相机默认启用原生 Ultra HDR 拍照，优化变焦轮盘跟手拖拽与底部安全区布局。\n- 优化生活随笔全屏展开弹簧动效、桌面小组件交互反馈、月报海报导出与月度/年度 PDF 账单分离。"
+  },
+  {
+    "tag_name": "v6.0.0",
+    "name": "文文拾光 v6.0.0 (Build 37) — 拾光纪元与生活影像回望",
+    "published_at": "2026-12-16T10:00:00Z",
+    "html_url": "https://github.com/yuelangmanle/ww.folio/releases/tag/v6.0.0",
+    "assets": [
+      {
+        "name": "ww.folio-v6.0.0.apk",
+        "size": 0,
+        "browser_download_url": "https://github.com/yuelangmanle/ww.folio/releases/tag/v6.0.0"
+      }
+    ],
+    "body": "### 核心升级\n- 新增「拾光影集」时间轴、桌面快捷记账小组件与多维度消费洞察。\n- 升级 3D 立体柱状图材质与时间趋势折线图（按日/按月/按年）。\n- 强化双机近场同步通道发现与多品牌灵动岛适配。"
+  }
+]

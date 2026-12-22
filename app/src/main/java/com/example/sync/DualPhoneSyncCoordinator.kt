@@ -1151,7 +1151,12 @@ class DualPhoneSyncCoordinator(
                 var stagedMediaCount = 0
                 var stagedMediaBytes = 0L
                 val (peerHello, remoteSnapshot, localSnapshot, computedDiff) = connection.use { conn ->
-                    val channel = SyncFramedChannel(conn.inputStream, conn.outputStream, pin)
+                    val channel = SyncFramedChannel(
+                        inputStream = conn.inputStream,
+                        outputStream = conn.outputStream,
+                        sessionPin = pin,
+                        highThroughputMode = conn.channel != SyncTransportChannel.BLUETOOTH
+                    )
 
                     val (hello, decodedRemote, localSnap) = if (isHost) {
                         val hello = withContext(Dispatchers.IO) { channel.readClientHello() }

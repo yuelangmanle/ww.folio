@@ -1,0 +1,84 @@
+name: Deploy Official Website (GitHub Pages)
+
+on:
+  push:
+    branches: ["main", "master"]
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-ww-folio"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync latest GitHub Releases snapshot into docs/releases-fallback.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request
+          repo = os.environ.get("GITHUB_REPOSITORY", "yuelangmanle/ww.folio")
+          token = os.environ.get("GH_TOKEN", "")
+          url = f"https://api.github.com/repos/{repo}/releases?per_page=8"
+          req = urllib.request.Request(url, headers={
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "ww.folio-pages-sync",
+              **({"Authorization": f"Bearer {token}"} if token else {})
+          })
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+              if isinstance(data, list) and len(data) > 0:
+                  slim = []
+                  for r in data:
+                      if r.get("draft"):
+                          continue
+                      slim.append({
+                          "tag_name": r.get("tag_name", ""),
+                          "name": r.get("name", ""),
+                          "published_at": r.get("published_at", ""),
+                          "html_url": r.get("html_url", ""),
+                          "body": r.get("body", ""),
+                          "assets": [
+                              {
+                                  "name": a.get("name", ""),
+                                  "size": a.get("size", 0),
+                                  "browser_download_url": a.get("browser_download_url", "")
+                              }
+                              for a in r.get("assets", [])
+                          ]
+                      })
+                  if slim:
+                      with open("docs/releases-fallback.json", "w", encoding="utf-8") as f:
+                          json.dump(slim, f, ensure_ascii=False, indent=2)
+                      print(f"Synced {len(slim)} releases into docs/releases-fallback.json")
+          except Exception as e:
+              print(f"Skipping fallback sync ({e}); keeping existing docs/releases-fallback.json")
+          PY
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload ./docs artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "./docs"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

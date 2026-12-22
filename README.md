@@ -4,14 +4,16 @@
 
 # 文文拾光 · ww.folio
 
-**兼具 Apple iOS 26 液态玻璃光学质感、原生交互式消费习惯可视化、多轮表格 AI 财务顾问、双机零配置加密同步与全场景自动记账的 Android 原生记账应用**
+**兼具 Apple 液态玻璃光学质感、全品牌实况灵动岛无感记账、Ultra HDR 原生专业相机与记忆舱、端云多模型 AI 财务顾问及 5GHz 双机零流量加密互传的 Android 隐私记账应用**
 
-[简体中文](README.md) · [English](README_EN.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+### 🌐 [**访问官方网站（电脑 / 手机自适应）**](https://yuelangmanle.github.io/ww.folio/) &nbsp;·&nbsp; 📦 [**直接下载最新版 APK**](https://github.com/yuelangmanle/ww.folio/releases/latest)
 
-[![Version](https://img.shields.io/badge/Version-v5.7.0%20(Build%2034)-111216?style=for-the-badge)](CHANGELOG.md)
+[简体中文](README.md) · [English](README_EN.md) · [官方网站](https://yuelangmanle.github.io/ww.folio/) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+
+[![Website](https://img.shields.io/badge/Official%20Site-yuelangmanle.github.io%2Fww.folio-E5C898?style=for-the-badge&logo=googlechrome&logoColor=111216)](https://yuelangmanle.github.io/ww.folio/)
+[![Version](https://img.shields.io/badge/Version-v6.2.0%20(Build%2039)-111216?style=for-the-badge)](https://github.com/yuelangmanle/ww.folio/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4%20%2B%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
-[![Firebase](https://img.shields.io/badge/Firebase-AI%20Logic%20%2B%20Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
 [![CI](https://img.shields.io/github/actions/workflow/status/yuelangmanle/ww.folio/android-ci.yml?style=for-the-badge&label=CI)](https://github.com/yuelangmanle/ww.folio/actions/workflows/android-ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
@@ -21,41 +23,38 @@
 
 ## ✨ 核心设计理念
 
-**文文拾光（ww.folio）** 以「零视觉噪音的静奢美学」与「重度记账用户的极致效率」为核心原则打磨：
+**文文拾光（ww.folio）** 以「零视觉噪音的静奢美学」、「旗舰级影像与动效打磨」和「100% 本地隐私优先」为核心原则：
 
-- **本地优先（Local-First）**：所有账单、账户、预算、速记模板与 AI 财务会话均以事务级本地存储保存，无需强制登录即可使用全部核心记账、离线 OCR 与本地规则能力。
-- **物理真实感（Tactile Optical Glass）**：从 Android 12+ 硬件高斯模糊、定向高光折边到与 `HorizontalPager` 1:1 跟手同步的液态玻璃底部浮岛导航栏，每一个交互都配有细腻的弹簧物理反馈。
+- **本地优先（Local-First）**：所有账单、账户、预算、生活影像加密舱（`.nomedia` 隔离）与 AI 财务会话均保存在本机，无需强制注册账号即可完整使用。
+- **物理真实感（120Hz Optical Glass）**：全系解锁 LTPO 120Hz 自适应高刷、硬件高斯模糊与液态玻璃光环涟漪动效。
 
 ---
 
 ## 🚀 核心特性一览
 
-### 1. Apple iOS 26 液态玻璃与 120Hz 顺滑交互
-- **1:1 跟手液态玻璃浮岛导航栏 (`LumaFloatingDock`)**：支持**直接按住底部玻璃胶囊左右拖动切换页面**，也支持左右滑动内容页同步驱动液态指示胶囊拉伸、高光折射偏移与越界阻尼回弹。
-- **全组件光学磨砂与景深层级**：硬件实时高斯模糊、iOS 景深退后转场，以及零跳动的多选卡片堆叠物理拖动（支持云端多模型池整组编排）。
+### 1. 跨应用 0 秒无感记账 & 全品牌实况灵动岛
+- **多品牌原生实况岛联动**：支持小米 **HyperOS 超级岛**、OPPO/一加/真我 **ColorOS 流体云**、vivo/iQOO **OriginOS 原子岛**、荣耀 **MagicOS 灵动胶囊**、华为 **HarmonyOS 实况窗**、魅族 **Flyme 实况胶囊**、三星 **One UI Now Bar** 与 Android 16 Promoted Live Updates。
+- **液态玻璃同心涟漪识屏补记**：支持通知监听自动入账，以及侧边热区 / 顶角 / 通知栏磁贴一键触发识屏补记，底层屏幕通透映射叠加四层棱镜涟漪光环。
 
-### 2. 原生 Compose 消费习惯与交互式可视化中心
-- **交互式花销组分环形图（分类 / #标签双视图 & 交叉筛选）**：支持在 **「按分类」** 与 **「按 #标签」** 之间一键切换，点击或手指连续滑动扫描扇区触发弹性外扩与悬浮气泡，点击直达账单明细修改、退款冲抵或报销核销。
-- **6 周期收支趋势与净储蓄双轴图表**：分组柱状图（收入 vs 净支出）叠加平滑净储蓄曲线，支持横向手指划线准星对比每个周期的盈余情况。
-- **消费习惯日历热力图、工作日/周末对比与异常飙升预警**：自动对齐发薪日周期，识别增幅 `≥ +35%` 的分类异常飙升并呈现 MoM/YoY 变化。
+### 2. 原生旗舰专业相机 & 独立加密生活影像舱
+- **自适应高像素与 Ultra HDR**：支持全镜头 Camera2 硬件探测、自动关闭 ZSL 以释放最大像素模式，支持 `12MP / 25MP / 50MP / 1亿 / 2亿` 切换与清晰 HUD 反馈（受第三方 HAL 限制的机型支持一键直达系统原相机拍完自动入库），默认启用原生 Ultra HDR 拍照，并支持实况动态照片（Motion Photo）、4K 60fps 锁定帧率录像与变焦轮盘。
+- **拾光影集 & 无损可撤回媒体管理**：每笔账单支持全屏展开生活随笔、独立加密舱隔离与可撤回画质压缩。
 
-### 3. 多轮记忆 AI 财务顾问 & 原生 Markdown 表格渲染
-- **原生 Markdown + 金融级数据表格渲染 (`LumaMarkdownText`)**：彻底告别原始 `###` / `**` 符号泄漏，支持标题、加粗、清单、引用块与可横向滚动的液态玻璃对照表格。
-- **多轮上下文记忆 & 持久化会话管理**：完整记录多轮追问上下文并持久化保存在本地，支持**新开对话**、**历史会话检索/置顶/重命名/删除**、**数据注入范围切换（本周期 / 全年总览 / 轻量隐私）**，以及**买前冷静评估**、**收支对照表**、**下月预算分配表**等实用财务工具。
+### 3. 3D 交互统计、桌面小组件与端云混合 AI 顾问
+- **时间维度趋势与 3D 立体柱状图**：支持按日/月/年趋势折线图、交互式环形图、桌面快记/预算小组件、精致月报海报与独立月度/年度图文 PDF 账单。
+- **端侧离线 + 云端统一多模型轮询池**：支持自定义 OpenAI 兼容 API 与端侧离线模型；云端多模型池全场景（财务顾问、快记解析、票据识图、跨应用补记）统一调度，支持故障自动顺延、权重连用轮询、空闲自动归位首位与视觉多模态自动过滤。
 
-### 4. 双机加密同步 & 全平台无感自动记账
-- **双机点对点加密同步**：支持局域网 mDNS、BLE 专属发现、NFC 碰一碰、扫码、口令直连与安全 API 通道，支持账单、分类、规则与云端 API 配置同步。
-- **全平台自动记账 & 购物来源精准归因**：结合支付通知监听、结账上下文追踪与本地 PP-OCRv5 识别，自动区分支付账户（微信/支付宝/银行卡）并智能附加来源平台标签（如 `#拼多多` `#淘宝` `#美团`）与时段餐食标签（`#早餐` `#午餐` `#晚餐`）。
-- **端云多模型路由与故障顺延池**：支持自定义 OpenAI 兼容 API、Apilot V2 双向互联、内置 Gemini 以及 21 款端侧离线 LiteRT-LM 模型，支持多模型轮询 / 故障顺延与视觉多模态自动过滤。
+### 4. 5GHz 双机零流量端到端加密互传
+- **Wi-Fi Direct (SCC 并发) / 局域网 / 蓝牙 BLE L2CAP**：采用 ECDH P-256 + 4 位核对码 + AES-256-GCM 端到端加密，智能匹配路由器频段解决混合联网直连冲突，搭配 512KB 高速流控窗口实现海量影音与账单秒级增量去重同步。
 
 ---
 
-## 📦 下载安装与一键更新
+## 📦 下载安装与官网实时同步
 
-1. 前往本仓库 **[Releases](https://github.com/yuelangmanle/ww.folio/releases/latest)** 下载最新的 `ww.folio-v*.apk` 安装包。
-2. 安装后可在应用内 **「我的」→「检查更新」** 实时检索 GitHub Releases；发现新版本时，可预览更新日志并调用系统 `DownloadManager` 一键后台下载安装。
+1. 访问 **[文文拾光官方网站](https://yuelangmanle.github.io/ww.folio/)** 或前往 **[GitHub Releases](https://github.com/yuelangmanle/ww.folio/releases/latest)** 下载最新的 `ww.folio-v*.apk`。
+2. 安装后可在应用内 **「我的」→「检查更新」** 实时检索更新并一键后台下载安装。
 
-> 仓库内置自动发版流水线：推送 `v*.*.*` 标签（或更新 `app/build.gradle.kts` 中的 `versionName` 推送到主分支）后，GitHub Actions 会自动编译测试、生成 `ww.folio-v*.apk` 与 `SHA256SUMS.txt` 并发布至 Releases 页面。
+> 仓库内置双自动化流水线：推送新版本到主分支后，GitHub Actions 会自动编译发布 `ww.folio-v*.apk` + `SHA256SUMS.txt` 至 Releases，并自动同步部署最新版官方网站到 **GitHub Pages**（请在仓库 `Settings → Pages → Source` 中确认已选择 `GitHub Actions`）。
 
 ---
 

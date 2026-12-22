@@ -2120,10 +2120,15 @@ data class SyncTransferProgress(
 class SyncFramedChannel(
     inputStream: InputStream,
     outputStream: OutputStream,
-    private val sessionPin: String
+    private val sessionPin: String,
+    private val highThroughputMode: Boolean = false
 ) {
-    private val din = DataInputStream(java.io.BufferedInputStream(inputStream, 32 * 1024))
-    private val dout = DataOutputStream(java.io.BufferedOutputStream(outputStream, 32 * 1024))
+    private val streamBufferSize = if (highThroughputMode) 256 * 1024 else 32 * 1024
+    private val ioChunkBytes = if (highThroughputMode) HIGH_SPEED_IO_CHUNK_BYTES else IO_CHUNK_BYTES
+    private val mediaChunkBytes = if (highThroughputMode) HIGH_SPEED_MEDIA_CHUNK_BYTES else MEDIA_STREAM_CHUNK_BYTES
+
+    private val din = DataInputStream(java.io.BufferedInputStream(inputStream, streamBufferSize))
+    private val dout = DataOutputStream(java.io.BufferedOutputStream(outputStream, streamBufferSize))
     private val secureRandom = SecureRandom()
 
     @Volatile
@@ -2167,11 +2172,16 @@ class SyncFramedChannel(
                 return
             }
             while (offset < total) {
-                val chunk = minOf(IO_CHUNK_BYTES, total - offset)
+                val chunk = minOf(ioChunkBytes, total - offset)
                 dout.write(wirePayload, offset, chunk)
-                dout.flush()
+                if (!highThroughputMode) {
+                    dout.flush()
+                }
                 offset += chunk
                 onBytesSent?.invoke(offset.toLong(), total.toLong())
+            }
+            if (highThroughputMode) {
+                dout.flush()
             }
         }
     }
@@ -2193,7 +2203,7 @@ class SyncFramedChannel(
         val wirePayload = ByteArray(len)
         var offset = 0
         while (offset < len) {
-            val chunk = minOf(IO_CHUNK_BYTES, len - offset)
+            val chunk = minOf(ioChunkBytes, len - offset)
             val n = din.read(wirePayload, offset, chunk)
             if (n < 0) throw IOException("连接提前断开（已接收 $offset / $len 字节）")
             offset += n
@@ -2457,7 +2467,7 @@ class SyncFramedChannel(
         val totalBytes = resolved.sumOf { it.second.length() }
         var sentBytes = 0L
         var sentFiles = 0
-        val chunkBuf = ByteArray(MEDIA_STREAM_CHUNK_BYTES)
+        val chunkBuf = ByteArray(mediaChunkBytes)
 
         for ((safeName, file) in resolved) {
             val nameBytes = safeName.toByteArray(Charsets.UTF_8)
@@ -2724,7 +2734,9 @@ class SyncFramedChannel(
         private const val GCM_IV_BYTES = 12
         private const val GCM_TAG_BITS = 128
         private const val IO_CHUNK_BYTES = 4096 // Bluetooth L2CAP/RFCOMM-safe chunk size
-        private const val MEDIA_STREAM_CHUNK_BYTES = 256 * 1024 // 256KB encrypted frames for photos/videos/audio
+        private const val HIGH_SPEED_IO_CHUNK_BYTES = 128 * 1024 // 128KB Wi-Fi Direct / LAN burst write size
+        private const val MEDIA_STREAM_CHUNK_BYTES = 256 * 1024 // 256KB encrypted frames for Bluetooth media
+        private const val HIGH_SPEED_MEDIA_CHUNK_BYTES = 512 * 1024 // 512KB high-speed frames for Wi-Fi Direct / LAN media
         private const val MAX_FRAME_BYTES = 16 * 1024 * 1024
         const val FRAME_HELLO: Byte = 0
         const val FRAME_SNAPSHOT: Byte = 1

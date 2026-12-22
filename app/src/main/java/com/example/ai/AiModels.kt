@@ -152,7 +152,13 @@ data class CloudModelPoolConfig(
     val strategy: CloudPoolStrategy = CloudPoolStrategy.FAILOVER,
     val routeIds: List<String> = emptyList(),
     val usesPerRoute: Map<String, Int> = emptyMap(),
-    val visionOverrides: Map<String, Boolean> = emptyMap()
+    val visionOverrides: Map<String, Boolean> = emptyMap(),
+    /**
+     * Optional idle timeout (in minutes) before the ROUND_ROBIN cursor automatically resets back to Model #1:
+     * - `0` (default): strictly sequential round-robin; never resets by time (only on app cold restart or manual reset).
+     * - `> 0` (e.g. 10 / 60 / 1440): if idle for >= N minutes since the last cloud call, resets to Model #1.
+     */
+    val idleResetMinutes: Int = 0
 ) {
     fun usesFor(routeId: String): Int = (usesPerRoute[routeId] ?: 1).coerceIn(1, 20)
 
@@ -168,15 +174,25 @@ data class CloudModelPoolConfig(
 
 /**
  * Pure-Kotlin deterministic scheduler for Cloud Multi-Model Failover & Weighted Round-Robin pools.
- * - Supports per-model consecutive-use quotas (`usesPerRoute`, e.g., use Model A 3x then advance to Model B 2x).
+ * - ONE unified shared pool & cursor across ALL cloud AI scenarios (Advisor, Quick Book, Receipt Vision, Cross-App).
+ * - Supports per-model consecutive-use quotas (`usesPerRoute`, e.g., use Model A 2x then advance to Model B 1x).
+ * - Supports optional idle auto-reset (`idleResetMinutes`) as well as manual cursor reset.
  * - Automatically skips pure-text models when `requireVision = true` (strict vision filtering).
  */
 object CloudModelPoolScheduler {
     private val roundRobinCursor = java.util.concurrent.atomic.AtomicInteger(0)
+    private val lastAdvanceAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+
+    fun resetCursor() {
+        roundRobinCursor.set(0)
+        lastAdvanceAtMs.set(0L)
+    }
 
     fun resetCursorForTest() {
-        roundRobinCursor.set(0)
+        resetCursor()
     }
+
+    fun currentCursorValue(): Int = roundRobinCursor.get() and 0x7FFFFFFF
 
     fun resolveRouteToProfile(
         routeId: String,
@@ -201,12 +217,33 @@ object CloudModelPoolScheduler {
     }
 
     /**
+     * Previews which model is next up in the unified pool WITHOUT advancing the cursor.
+     */
+    fun peekNextModelLabel(
+        pool: CloudModelPoolConfig,
+        profiles: List<ApiProfile>,
+        nowMs: Long = System.currentTimeMillis()
+    ): String? {
+        val order = buildAttemptOrder(
+            pool = pool,
+            profiles = profiles,
+            primaryProfile = null,
+            requireVision = false,
+            advanceCursor = false,
+            strictVisionOnly = false,
+            nowMs = nowMs
+        )
+        return order.firstOrNull()?.modelName?.takeIf { it.isNotBlank() }
+    }
+
+    /**
      * Builds the ordered list of cloud models to attempt for a single AI request:
      * - Resolves valid `cloud_model::<providerId>::<modelId>` entries from [pool].
      * - When [requireVision] is true, STRICTLY skips text-only models so vision calls never hit pure-text LLMs.
      * - In `ROUND_ROBIN` mode, expands each candidate by its configured `usesPerRoute` quota (e.g. 3 turns for A,
      *   2 turns for B) so each model runs N times before rotating to the next, while still retaining all other
      *   candidates as the failover tail!
+     * - If `pool.idleResetMinutes > 0` and idle elapsed >= threshold, automatically resets cursor back to 0 (Model #1).
      * - In `FAILOVER` mode, preserves user drag-sorted priority order (putting [primaryProfile] first when supplied).
      */
     fun buildAttemptOrder(
@@ -215,7 +252,8 @@ object CloudModelPoolScheduler {
         primaryProfile: ApiProfile? = null,
         requireVision: Boolean = false,
         advanceCursor: Boolean = true,
-        strictVisionOnly: Boolean = requireVision
+        strictVisionOnly: Boolean = requireVision,
+        nowMs: Long = System.currentTimeMillis()
     ): List<ApiProfile> {
         data class WeightedCandidate(
             val routeId: String,
@@ -284,6 +322,10 @@ object CloudModelPoolScheduler {
         if (filtered.isEmpty()) return emptyList()
 
         if (pool.strategy == CloudPoolStrategy.ROUND_ROBIN && filtered.size > 1) {
+            val idleMinutes = pool.idleResetMinutes.coerceAtLeast(0)
+            val lastTs = lastAdvanceAtMs.get()
+            val idleExpired = idleMinutes > 0 && lastTs > 0L && (nowMs - lastTs) >= idleMinutes * 60_000L
+
             // Build weighted slot table: e.g. [idx 0 x uses0, idx 1 x uses1, ...]
             val slots = ArrayList<Int>()
             filtered.forEachIndexed { candIdx, cand ->
@@ -293,9 +335,16 @@ object CloudModelPoolScheduler {
             }
             val totalSlots = slots.size.coerceAtLeast(1)
             val step = if (advanceCursor) {
-                roundRobinCursor.getAndIncrement() and 0x7FFFFFFF
+                if (idleExpired) {
+                    roundRobinCursor.set(1)
+                    lastAdvanceAtMs.set(nowMs)
+                    0
+                } else {
+                    lastAdvanceAtMs.set(nowMs)
+                    roundRobinCursor.getAndIncrement() and 0x7FFFFFFF
+                }
             } else {
-                roundRobinCursor.get() and 0x7FFFFFFF
+                if (idleExpired) 0 else (roundRobinCursor.get() and 0x7FFFFFFF)
             }
             val startCandIdx = slots[step % totalSlots]
             val rotated = filtered.drop(startCandIdx) + filtered.take(startCandIdx)
